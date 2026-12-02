@@ -15,6 +15,30 @@ def vc6_exception_abi_object():
     return header + symbol + strings
 
 
+def vc6_old_name_alias_object(names):
+    """Alias VC6 old CRT import names to MSVCRT's exports, as oldnames.lib does.
+
+    Each name gets a weak external __imp__<name> that searches __imp___<name>
+    (IMAGE_WEAK_EXTERN_SEARCH_ALIAS), with no code, data or sections."""
+    names = sorted(set(names))
+    if not names or any(not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', name)
+                        for name in names):
+        raise ValueError('Old CRT names must be plain undecorated identifiers.')
+    records, strings = [], bytearray()
+
+    def symbol(name, storage, auxiliaries):
+        records.append(struct.pack('<IIIhHBB', 0, 4 + len(strings), 0, 0, 0, storage, auxiliaries))
+        strings.extend(name.encode('ascii') + b'\0')
+
+    for name in names:
+        target = len(records)
+        symbol('__imp___' + name, 2, 0)
+        symbol('__imp__' + name, 105, 1)
+        records.append(struct.pack('<II10x', target, 3))
+    header = struct.pack('<HHIIIHH', 0x14c, 0, 0, 20, len(records), 0, 0)
+    return header + b''.join(records) + struct.pack('<I', 4 + len(strings)) + bytes(strings)
+
+
 def coff_import_symbols(path):
     """Read undefined import symbols from an x86 COFF object, not its strings."""
     data = Path(path).read_bytes()

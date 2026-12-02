@@ -1,0 +1,229 @@
+diff --git a/metadata.d/00407740.csv b/metadata.d/00407740.csv
+new file mode 100644
+index 0000000..904ae48
+--- /dev/null
++++ b/metadata.d/00407740.csv
+@@ -0,0 +1,2 @@
++address,type,size,symbol
++0x00407740,function,1169,?ResourceBuildingRasterAt00407740@@YAXPAGPBE1PBGIHHHHHHHHHM@Z
+diff --git a/src/match_00407740.cpp b/src/match_00407740.cpp
+new file mode 100644
+index 0000000..ec7e349
+--- /dev/null
++++ b/src/match_00407740.cpp
+@@ -0,0 +1,194 @@
++#include "startup_resource_rasters.h"
++
++static inline int HalfRasterOffset(int x, int y, unsigned int stride)
++{
++    int row = y / 2;
++    int column = x / 2;
++    return (row * static_cast<int>(stride) + column) * 2;
++}
++
++static inline bool IsOddRow(int row)
++{
++    if (row & 1)
++        return true;
++    return false;
++}
++
++// Half-resolution depth-tested building raster: odd sprite rows and columns
++// land on every second destination row and column, and a pixel is written
++// when its depth is not below the stored one.
++// FUNCTION: BEACHLIFE 0x00407740
++void ResourceBuildingRasterAt00407740(unsigned short* destination, const unsigned char* source,
++    const unsigned char* depth, const unsigned short* palette, unsigned int stride,
++    int x, int y, int width, int height, int left, int top, int right, int bottom,
++    int base_depth, float depth_step)
++{
++    if (top & 1)
++        --y;
++    destination += HalfRasterOffset(x, y, stride);
++    if (left <= 0 && top <= 0 && right >= width && bottom >= height)
++    {
++        for (x = 0; x < height; ++x)
++        {
++            bool sample_row = ((x + top) % 2) != 0;
++            int column = 0;
++            unsigned int* output = reinterpret_cast<unsigned int*>(reinterpret_cast<unsigned char*>(destination) + (x / 2) * static_cast<int>(stride) * 4);
++            while (column < width)
++            {
++                signed char packet = static_cast<signed char>(*source++);
++                ++depth;
++                if (packet >= 0)
++                {
++                    while (packet--)
++                    {
++                        if ((column & 1) && sample_row)
++                        {
++                            unsigned int z = ((base_depth & 0xFFFFu) + (unsigned short)(int)(*depth * depth_step)) << 16;
++                            if (z >= (*output & 0xffff0000u))
++                                *output = z + palette[*source];
++                            ++output;
++                        }
++                        ++source;
++                        ++depth;
++                        ++column;
++                    }
++                }
++                else
++                {
++                    packet = static_cast<signed char>(-packet);
++                    while (packet--)
++                    {
++                        if ((column & 1) && sample_row)
++                            ++output;
++                        ++column;
++                    }
++                }
++            }
++        }
++        return;
++    }
++    if (left > 0)
++    {
++        for (int skip = top; skip > 0; --skip)
++        {
++            int column = 0;
++            while (column < width)
++            {
++                signed char packet = static_cast<signed char>(*source++);
++                ++depth;
++                if (packet >= 0)
++                {
++                    column += packet;
++                    source += packet;
++                    depth += packet;
++                }
++                else
++                    column -= packet;
++            }
++        }
++        for (x = top; x < bottom; ++x)
++        {
++            bool sample_row = IsOddRow(x);
++            unsigned int* output = reinterpret_cast<unsigned int*>(reinterpret_cast<unsigned char*>(destination) + ((x - top) / 2) * static_cast<int>(stride) * 4);
++            int remaining_left = left;
++            int column = 0;
++            while (column < width)
++            {
++                signed char packet = static_cast<signed char>(*source++);
++                ++depth;
++                if (packet >= 0)
++                {
++                    while (packet--)
++                    {
++                        if (remaining_left)
++                            --remaining_left;
++                        else if (column < right && (column & 1) && sample_row)
++                        {
++                            unsigned int z = ((base_depth & 0xFFFFu) + (unsigned short)(int)((*depth + 1.0f) * depth_step)) << 16;
++                            if (z >= (*output & 0xffff0000u))
++                                *output = z + palette[*source];
++                            ++output;
++                        }
++                        ++depth;
++                        ++source;
++                        ++column;
++                    }
++                }
++                else
++                {
++                    packet = static_cast<signed char>(-packet);
++                    while (remaining_left && packet)
++                    {
++                        ++column;
++                        --remaining_left;
++                        --packet;
++                    }
++                    while (packet)
++                    {
++                        if (sample_row && (column & 1))
++                            ++output;
++                        ++column;
++                        --packet;
++                    }
++                }
++            }
++        }
++        return;
++    }
++    for (int skip = top; skip > 0; --skip)
++    {
++        int column = 0;
++        while (column < width)
++        {
++            signed char packet = static_cast<signed char>(*source++);
++            ++depth;
++            if (packet >= 0)
++            {
++                column += packet;
++                source += packet;
++                depth += packet;
++            }
++            else
++                column -= packet;
++        }
++    }
++    for (x = top; x < bottom; ++x)
++    {
++        bool sample_row = IsOddRow(x);
++        unsigned int* output = reinterpret_cast<unsigned int*>(reinterpret_cast<unsigned char*>(destination) + ((x - top) / 2) * static_cast<int>(stride) * 4);
++        int column = 0;
++        while (column < width)
++        {
++            signed char packet = static_cast<signed char>(*source++);
++            ++depth;
++            if (packet >= 0)
++            {
++                while (packet--)
++                {
++                    if ((column & 1) && sample_row && column < right)
++                    {
++                        unsigned int z = ((base_depth & 0xFFFFu) + (unsigned short)(int)((*depth + 1.0f) * depth_step)) << 16;
++                        if (z >= (*output & 0xffff0000u))
++                            *output = z + palette[*source];
++                        ++output;
++                    }
++                    ++depth;
++                    ++source;
++                    ++column;
++                }
++            }
++            else
++            {
++                packet = static_cast<signed char>(-packet);
++                while (packet && column < right)
++                {
++                    if (sample_row && (column & 1))
++                        ++output;
++                    column++;
++                    --packet;
++                }
++                column += packet;
++            }
++        }
++    }
++}
+diff --git a/targets/beachlife-uk-1.1.d/00407740.json b/targets/beachlife-uk-1.1.d/00407740.json
+new file mode 100644
+index 0000000..90b03b4
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/00407740.json
+@@ -0,0 +1,15 @@
++{
++  "functions": [
++    {
++      "address": "0x00407740",
++      "size": 1169,
++      "name": "ResourceBuildingRasterAt00407740",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment."
++    }
++  ],
++  "source_compile_options": {
++    "match_00407740.cpp": [
++      "/Ob1"
++    ]
++  }
++}

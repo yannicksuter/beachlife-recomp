@@ -15,12 +15,12 @@ import sys
 if __package__:
     from .matching_imports import (coff_import_symbols, stdcall_export_names,
                                   stdcall_import_library, validate_stdcall_imports,
-                                  vc6_exception_abi_object)
+                                  vc6_exception_abi_object, vc6_old_name_alias_object)
     from .prepare_sources import no_symlinks, prepare
 else:
     from matching_imports import (coff_import_symbols, stdcall_export_names,
                                  stdcall_import_library, validate_stdcall_imports,
-                                 vc6_exception_abi_object)
+                                 vc6_exception_abi_object, vc6_old_name_alias_object)
     from prepare_sources import no_symlinks, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -564,7 +564,7 @@ def merge_target_fragments(metadata, target):
     lists = ('functions', 'library_functions', 'unclassified_functions', 'comparison_anchors',
              'comparison_lifetime_anchors', 'comparison_data_anchors', 'comparison_global_operands',
              'comparison_equivalent_copies', 'comparison_vendor_identities', 'comparison_literal_copies', 'stlport_sources',
-             'runtime_cdecl_imports')
+             'runtime_cdecl_imports', 'runtime_old_names')
     mappings = ('source_compile_options', 'stdcall_imports', 'runtime_stdcall_imports')
     # An empty option list in the base target pins nothing: one registration
     # crediting a body of that shared source may set its options once.
@@ -580,7 +580,7 @@ def merge_target_fragments(metadata, target):
                     raise ValueError(f'{key} must be a list in matching target fragment: {path}')
                 existing = target.setdefault(key, [])
                 if key in ('comparison_anchors', 'comparison_lifetime_anchors', 'comparison_data_anchors', 'comparison_equivalent_copies',
-                           'comparison_vendor_identities', 'runtime_cdecl_imports'):
+                           'comparison_vendor_identities', 'runtime_cdecl_imports', 'runtime_old_names'):
                     # A callee anchor or CRT import shared by parallel registrations
                     # is kept once; a different anchor at its address still fails later.
                     value = [item for index, item in enumerate(value)
@@ -782,6 +782,27 @@ def game_runtime_cdecl_imports(target):
                 for name in configured) or len(configured) != len(set(configured))):
         raise ValueError('runtime_cdecl_imports must list unique undecorated MSVCRT function names.')
     return sorted(configured)
+
+
+def game_runtime_old_names(target):
+    """VC6 old CRT names (oldnames.lib aliases) a registration calls, such as stricmp for _stricmp."""
+    configured = target.get('runtime_old_names', [])
+    if (not isinstance(configured, list) or
+            any(not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', name)
+                for name in configured) or len(configured) != len(set(configured))):
+        raise ValueError('runtime_old_names must list unique undecorated old CRT names.')
+    return sorted(configured)
+
+
+def verify_runtime_old_names(original, configured):
+    """An old name only aliases an export the retail image imports as _<name> from MSVCRT.dll."""
+    if not configured:
+        return {}
+    actual = pe_imports(original).get('MSVCRT.dll', {})
+    missing = [name for name in configured if '_' + name not in actual or name in actual]
+    if missing:
+        raise ValueError(f'The original does not import only the underscore form of {", ".join(missing)}.')
+    return {name: {'_' + name: actual['_' + name]} for name in configured}
 
 
 def verify_runtime_cdecl_imports(original, configured):
@@ -2704,6 +2725,7 @@ def game_target(metadata):
     comparison_data_specs(metadata, target)
     comparison_global_operand_specs(metadata, target)
     game_runtime_cdecl_imports(target)
+    game_runtime_old_names(target)
     return path, target
 
 
@@ -2746,9 +2768,11 @@ def game(tool, args):
     stdcall_imports = game_stdcall_imports(target)
     runtime_imports = game_runtime_stdcall_imports(target)
     cdecl_imports = game_runtime_cdecl_imports(target)
+    old_names = game_runtime_old_names(target)
     original_stdcall_imports = verify_stdcall_pe_imports(original, stdcall_imports, exact=False)
     original_runtime_imports = verify_runtime_original_imports(original, runtime_imports)
     original_cdecl_imports = verify_runtime_cdecl_imports(original, cdecl_imports)
+    original_old_names = verify_runtime_old_names(original, old_names)
     # The fixture is part of the patchable source export, never a game driver.
     entry = metadata / 'fixtures/game.cpp'
     if not entry.is_file():
@@ -2792,7 +2816,8 @@ def game(tool, args):
                 for path in inputs}
     fingerprints = input_hashes()
     folder.mkdir(parents=True, exist_ok=True)
-    library = tool.runtime_library(folder, cdecl_imports) if cdecl_imports else tool.runtime_library(folder)
+    runtime_exports = sorted({*cdecl_imports, *('_' + name for name in old_names)})
+    library = tool.runtime_library(folder, runtime_exports) if runtime_exports else tool.runtime_library(folder)
     link_flags = ['/fixed:no', library, *(tool.native(path) for path in [*lifetime_objects, *data_objects])]
     import_libraries = []
     for dll, policy in stdcall_imports.items():
@@ -2825,6 +2850,18 @@ def game(tool, args):
         abi_support.append({'object': str(abi_object.relative_to(ROOT) if abi_object.is_relative_to(ROOT) else abi_object),
                             'sha256': digest(abi_object), 'absolute_symbols': {'__except_list': 0},
                             'sections': 0, 'code_bytes': 0, 'data_bytes': 0})
+    generated_objects = [(abi_object, abi_bytes)] if abi_support else []
+    if old_names:
+        alias_object = folder / 'abi/vc6-old-names.obj'
+        alias_object.parent.mkdir(exist_ok=True)
+        alias_bytes = vc6_old_name_alias_object(old_names)
+        alias_object.write_bytes(alias_bytes)
+        link_flags.append(tool.native(alias_object))
+        generated_objects.append((alias_object, alias_bytes))
+        abi_support.append({'object': str(alias_object.relative_to(ROOT) if alias_object.is_relative_to(ROOT) else alias_object),
+                            'sha256': digest(alias_object),
+                            'weak_aliases': {'__imp__' + name: '__imp___' + name for name in old_names},
+                            'sections': 0, 'code_bytes': 0, 'data_bytes': 0})
     source_flags = {support / 'operator_delete.cpp': ['/O1']}
     for path, flags in compile_options.items():
         source_flags.setdefault(path, []).extend(flags)
@@ -2845,8 +2882,8 @@ def game(tool, args):
                                                    zip(anchors, anchor_records)}} if anchors else {}))
     if verify_sdk_headers(metadata, tool.compiler.parent / 'Include') != sdk_headers:
         raise ValueError('SDK header pins changed during the build.')
-    if abi_support and abi_object.read_bytes() != abi_bytes:
-        raise ValueError('Generated VC6 exception ABI object changed during the build.')
+    if any(path.read_bytes() != data for path, data in generated_objects):
+        raise ValueError('Generated VC6 ABI object changed during the build.')
     for library_record in [*import_libraries, *runtime_libraries]:
         library_path = ROOT / library_record['library']
         if digest(library_path) != library_record['sha256']:
@@ -2854,6 +2891,10 @@ def game(tool, args):
     compiled_stdcall_imports = verify_stdcall_pe_imports(binary, stdcall_imports, exact=True)
     compiled_runtime_imports = verify_runtime_compiled_imports(binary, runtime_imports, original_runtime_imports)
     compiled_cdecl_imports = {}
+    if old_names:
+        linked_imports = pe_imports(binary).get('MSVCRT.dll', {})
+        if any(name in linked_imports for name in old_names):
+            raise ValueError('An old CRT name was imported instead of its MSVCRT alias.')
     if cdecl_imports:
         linked_imports = pe_imports(binary).get('MSVCRT.dll', {})
         if not set(linked_imports) <= set(pe_imports(original).get('MSVCRT.dll', {})):
@@ -3030,6 +3071,8 @@ def game(tool, args):
     if cdecl_imports:
         result['runtime_cdecl_imports'] = {'original': original_cdecl_imports,
                                            'compiled': compiled_cdecl_imports}
+    if old_names:
+        result['runtime_old_names'] = original_old_names
     if operand_validation is not None:
         result['comparison_global_operands'] = json.loads(operand_validation.read_text())
         result['image_execution_permitted'] = False

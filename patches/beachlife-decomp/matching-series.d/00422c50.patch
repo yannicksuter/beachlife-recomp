@@ -1,0 +1,249 @@
+diff --git a/fixtures/game.d/fixture_00422c50.cpp b/fixtures/game.d/fixture_00422c50.cpp
+new file mode 100644
+index 0000000..24431c4
+--- /dev/null
++++ b/fixtures/game.d/fixture_00422c50.cpp
+@@ -0,0 +1,8 @@
++#include "startup_building_status.h"
++
++// Compile/link retention only; this image is never executed.
++extern "C" __declspec(dllexport) void Fixture_00422c50(
++    VariableBuildingStatus* self, ScreenPoint origin, unsigned int enabled, unsigned int stage, unsigned int id)
++{
++    self->VariableBuildingStatus::SetFootprint(origin, enabled, stage, id);
++}
+diff --git a/metadata.d/00422c50.csv b/metadata.d/00422c50.csv
+new file mode 100644
+index 0000000..42636a0
+--- /dev/null
++++ b/metadata.d/00422c50.csv
+@@ -0,0 +1,2 @@
++address,type,size,symbol
++0x00422c50,function,2455,?SetFootprint@VariableBuildingStatus@@QAEXUScreenPoint@@III@Z
+diff --git a/src/match_00422c50.cpp b/src/match_00422c50.cpp
+new file mode 100644
+index 0000000..1690f59
+--- /dev/null
++++ b/src/match_00422c50.cpp
+@@ -0,0 +1,195 @@
++#include "startup_screen_position_inlines.h"
++#include "startup_world_cursor_names.h"
++#include "startup_pointer_list_operations.h"
++#include "startup_building_status.h"
++#include "startup_world_entities.h"
++#include "startup_world_subsystems.h"
++#include "window_activation.h"
++#include "startup_screen_terrain_tile_index.h"
++#include "startup_screen_command_inlines.h"
++#include <stdlib.h>
++#include <string.h>
++
++static inline ScreenTerrainCell* FootprintCell(ScreenTerrainGrid* grid, ScreenPoint tile)
++{
++    return &grid->cells_0c[grid->TileIndex(tile.x, tile.y)];
++}
++
++static inline unsigned int FootprintFlags(ScreenTerrainGrid* grid, int x, int y)
++{
++    unsigned int index = grid->TileIndex(x, y);
++    return grid->cells_0c[index].flags_48;
++}
++
++static inline void SetFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 = flags;
++}
++
++static inline void AddFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 |= flags;
++}
++
++static inline void ClearFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 &= ~flags;
++}
++
++static inline WorldCursorNames* CursorNames()
++{
++    return world_cursor_names;
++}
++
++static inline ScreenTerrainGrid* TerrainGrid()
++{
++    return screen_terrain_grid;
++}
++
++static inline WindowDeactivationState* Deactivation()
++{
++    return window_deactivation_state;
++}
++
++static inline void UpdateTile(const ScreenPoint& tile, unsigned char flag)
++{
++    CursorNames()->UpdateTile(tile.x, tile.y, flag);
++}
++
++// FUNCTION: BEACHLIFE 0x00422c50
++void VariableBuildingStatus::SetFootprint(ScreenPoint origin, unsigned int enabled, unsigned int stage, unsigned int id)
++{
++    WorldBuildingEntity* entity = static_cast<WorldBuildingEntity*>(variable_world->FindObject(id));
++    VariableBuilding* building = entity->building_60;
++    ScreenTerrainGrid* grid = TerrainGrid();
++    VariableKeylineState* keyline = entity->keyline_state_44;
++    unsigned int rotation = keyline->word_18;
++    ScreenPoint row_start = origin;
++    ScreenPoint tile;
++    tile = origin;
++    unsigned int path;
++    if (building->count_d8c)
++        path = static_cast<unsigned int*>(building->data_d90)[static_cast<unsigned int>(rand()) % building->count_d8c];
++    unsigned int columns = building->footprint_x_1d4 + 2;
++    unsigned int rows = building->footprint_y_1d8 + 2;
++    unsigned int odd = rotation & 1;
++    if (odd == 1)
++    {
++        unsigned int temporary = columns;
++        columns = rows;
++        rows = temporary;
++    }
++    int column_direction;
++    int row_direction;
++    grid->BuildingBounds(row_start, rows, columns, &column_direction, &row_direction, rotation);
++    tile = row_start;
++    for (unsigned int row = 0; row < rows; ++row)
++    {
++        for (unsigned int column = 0; column < columns; ++column)
++        {
++            unsigned int a = column, b = row;
++            if (!(rotation & 1))
++            {
++                a = row;
++                b = column;
++            }
++            unsigned int flags = FootprintFlags(grid, tile.x, tile.y);
++            unsigned int construction = building->footprint_e14[0x9cc / 4 + a * 25 + b];
++            unsigned int footprint = building->footprint_e14[2 + a * 25 + b];
++            unsigned int surface = building->footprint_e14[0x1d54 / 4 + a * 25 + b];
++            if (!enabled)
++            {
++                if (stage == 2)
++                {
++                    unsigned int path_flags = surface & 0x0f000000;
++                    if (path_flags)
++                    {
++                        if (FootprintFlags(TerrainGrid(), tile.x, tile.y) & 0x10000000)
++                        {
++                            ClearFlags(FootprintCell(TerrainGrid(), tile), 0x10000080);
++                            UpdateTile(tile, 1);
++                        }
++                        SetFlags(FootprintCell(TerrainGrid(), tile), FootprintFlags(TerrainGrid(), tile.x, tile.y) & 0xf0ffffff);
++                        UpdateTile(tile, 0);
++                        if (FootprintCell(TerrainGrid(), tile)->ObjectCount())
++                        {
++                            TerrainEntityList copied(*FootprintCell(TerrainGrid(), tile)->Objects());
++                            for (TerrainEntityList::iterator node = copied.begin(); node != copied.end(); ++node)
++                            {
++                                if (strcmp((*node)->name_06, "Litter") != 0
++                                    || Deactivation()->cleaning_2c->ObjectTask((*node)->id_28) == 5)
++                                    continue;
++                                ScreenModeCommand command((*node)->id_28, (*node)->id_28, 3, 0, 3);
++                                screen_mode_commands->QueueCommand(&command);
++                                VariableEntity* litter = *node;
++                                litter->inactive_04 = 1;
++                                command = ScreenModeCommand((*node)->id_28, -1, 0x2c, 0, 0);
++                                Deactivation()->BroadcastToType(&command, 11);
++                            }
++                        }
++                    }
++                    if (footprint && footprint != 0x200)
++                    {
++                        AddFlags(FootprintCell(grid, tile), 0x10);
++                        if (!(footprint & 0x08000000))
++                        {
++                            ClearFlags(FootprintCell(grid, tile), 0x80000000);
++                            ClearFlags(FootprintCell(grid, tile), 0x40000000);
++                            ClearFlags(FootprintCell(grid, tile), 0x20000000);
++                        }
++                    }
++                    const unsigned int* depth = &building->footprint_e14[0x1390 / 4 + a * 25 + b];
++                    if (*depth)
++                        FootprintCell(grid, tile)->depth_50 = static_cast<unsigned short>(*depth);
++                    if (construction & 0x80000000)
++                        AddFlags(FootprintCell(grid, tile), 0x80000000);
++                    if (construction & 0x40000000)
++                        AddFlags(FootprintCell(grid, tile), 0x40000000);
++                    if ((footprint & 0x200) && (flags & 1))
++                    {
++                        AddFlags(FootprintCell(grid, tile), 0x80000000);
++                        AddFlags(FootprintCell(grid, tile), 0x10000080);
++                        UpdateTile(tile, 0);
++                    }
++                    if (construction & 0x80000000)
++                    {
++                        if ((flags & 1) && surface != 1)
++                        {
++                            AddFlags(FootprintCell(grid, tile), 0x10000080);
++                            UpdateTile(tile, 0);
++                        }
++                        else
++                            AddFlags(FootprintCell(grid, tile), 0x80);
++                    }
++                    if (path_flags && !(flags & 2))
++                    {
++                        CursorNames()->SetTilePath(tile.x, tile.y, path);
++                        UpdateTile(tile, 0);
++                    }
++                    if (surface == 1)
++                    {
++                        AddFlags(FootprintCell(grid, tile), 0x10);
++                        ClearFlags(FootprintCell(grid, tile), 0x80000000);
++                    }
++                }
++            }
++            else if (stage == 2)
++            {
++                if (construction & 0x800)
++                    AddFlags(FootprintCell(grid, tile), 0x800);
++            }
++            else if (surface == 1)
++            {
++                ClearFlags(FootprintCell(grid, tile), 0x10);
++                ScreenTerrainCell* cell = FootprintCell(grid, tile);
++                if (static_cast<unsigned char>(cell->flags_48) & 3)
++                    AddFlags(cell, 0x80000000);
++            }
++            grid->Step(tile, column_direction, &tile);
++        }
++        tile.x = row_start.x;
++        tile.y = row_start.y;
++        grid->Step(tile, row_direction, &tile);
++        row_start = tile;
++    }
++}
+diff --git a/targets/beachlife-uk-1.1.d/00422c50.json b/targets/beachlife-uk-1.1.d/00422c50.json
+new file mode 100644
+index 0000000..dcc676d
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/00422c50.json
+@@ -0,0 +1,20 @@
++{
++  "functions": [
++    {
++      "address": "0x00422c50",
++      "size": 2455,
++      "name": "VariableBuildingStatus::SetFootprint",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment."
++    }
++  ],
++  "source_compile_options": {
++    "match_00422c50.cpp": [
++      "/GX",
++      "/Ob1"
++    ]
++  },
++  "stlport_sources": [
++    "match_00422c50.cpp",
++    "fixture_00422c50.cpp"
++  ]
++}
