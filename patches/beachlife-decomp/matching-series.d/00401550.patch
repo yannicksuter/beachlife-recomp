@@ -1,0 +1,149 @@
+diff --git a/fixtures/game.d/fixture_00401550.cpp b/fixtures/game.d/fixture_00401550.cpp
+new file mode 100644
+index 0000000..961c27f
+--- /dev/null
++++ b/fixtures/game.d/fixture_00401550.cpp
+@@ -0,0 +1,9 @@
++#include "startup_renderer_water_blit.h"
++
++// Compile/link retention only; this image is never executed.
++extern "C" __declspec(dllexport) void Fixture_00401550(const unsigned char* source, unsigned short source_stride,
++    unsigned short* destination, unsigned int destination_stride, unsigned short source_x, unsigned short source_y,
++    int destination_x, int destination_y, unsigned short width, unsigned short height, const unsigned char* waves)
++{
++    BlitWaterFull(source, source_stride, destination, destination_stride, source_x, source_y, destination_x, destination_y, width, height, waves);
++}
+diff --git a/metadata.d/00401550.csv b/metadata.d/00401550.csv
+new file mode 100644
+index 0000000..bdacd9c
+--- /dev/null
++++ b/metadata.d/00401550.csv
+@@ -0,0 +1,2 @@
++address,type,size,symbol
++0x00401550,function,648,?BlitWaterFull@@YAXPBEGPAGIGGHHGG0@Z
+diff --git a/src/match_00401550.cpp b/src/match_00401550.cpp
+new file mode 100644
+index 0000000..4a32aef
+--- /dev/null
++++ b/src/match_00401550.cpp
+@@ -0,0 +1,99 @@
++#include "startup_renderer_water_blit.h"
++#include "render_mask_setup.h"
++
++// Copies the source rectangle to the destination at full size. With a wave
++// map, entries without the 0x10000 flag are recoloured by their wave value
++// (unchanged, half/quarter blends or white foam) and flagged entries are
++// copied unchanged; without one, the rows are copied bottom-up with MMX moves.
++// FUNCTION: BEACHLIFE 0x00401550
++void BlitWaterFull(const unsigned char* source, unsigned short source_stride, unsigned short* destination,
++    unsigned int destination_stride, unsigned short source_x, unsigned short source_y, int destination_x,
++    int destination_y, unsigned short width, unsigned short height, const unsigned char* waves)
++{
++    if (waves)
++    {
++        int stride = source_stride;
++
++        int source_offset = source_y * stride + source_x;
++        int destination_offset = destination_stride * destination_y + destination_x;
++        unsigned short colour;
++        for (int y = 0; y < height; y++)
++        {
++            const unsigned char* wave = waves + source_offset + y * source_stride;
++            int line = source_offset + y * stride;
++            int x = 0;
++            if (x < width)
++            {
++                unsigned int* output = reinterpret_cast<unsigned int*>(destination) + destination_offset + y * destination_stride;
++                do
++                {
++                    unsigned int pixel = reinterpret_cast<const unsigned int*>(source)[line + x];
++                    if (!(pixel & 0x10000))
++                    {
++                        unsigned short value = static_cast<unsigned short>(reinterpret_cast<const unsigned int*>(source)[line + x]);
++                        switch (wave[x])
++                        {
++                        case 0:
++                            colour = value;
++                            break;
++                        case 1:
++                            colour = ((value >> 2) & (render_quarter_mask >> 2)) + (*reinterpret_cast<int*>(&render_quarter_bias) + ((value >> 1) & (render_half_mask >> 1)));
++                            break;
++                        case 2:
++                            colour = ((value >> 1) & (render_half_mask >> 1)) + render_half_bias;
++                            break;
++                        case 3:
++                            colour = ((value >> 2) & (render_quarter_mask >> 2)) + render_sum_bias;
++                            break;
++                        case 4:
++                            colour = 0xffff;
++                            break;
++                        }
++                        *output = (pixel & 0xffff0000) + colour;
++                    }
++                    else
++                    {
++                        *output = pixel;
++                    }
++                    x++;
++                    output++;
++                } while (x < width);
++            }
++        }
++    }
++    else if (width && height && source)
++    {
++        const unsigned int* from = reinterpret_cast<const unsigned int*>(source) + ((source_y + height - 1) * source_stride + source_x);
++        unsigned int* to = reinterpret_cast<unsigned int*>(destination) + ((height + destination_y - 1) * destination_stride + destination_x);
++        unsigned int bytes = width * 4;
++        for (int y = height; y; y--)
++        {
++            __asm {
++                push ecx
++                push ebx
++                mov esi, from
++                mov edi, to
++                mov ecx, bytes
++                mov bl, cl
++                and bl, 7
++                shr ecx, 3
++                jcxz copy_tail
++            copy_quads:
++                movq mm0, [esi]
++                movq [edi], mm0
++                add esi, 8
++                add edi, 8
++                dec ecx
++                jne copy_quads
++            copy_tail:
++                mov cl, bl
++                rep movsb
++                pop ebx
++                pop ecx
++                emms
++            }
++            to -= destination_stride;
++            from -= source_stride;
++        }
++    }
++}
+diff --git a/targets/beachlife-uk-1.1.d/00401550.json b/targets/beachlife-uk-1.1.d/00401550.json
+new file mode 100644
+index 0000000..44a5855
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/00401550.json
+@@ -0,0 +1,15 @@
++{
++  "functions": [
++    {
++      "address": "0x00401550",
++      "size": 626,
++      "name": "BlitWaterFull",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment."
++    }
++  ],
++  "source_compile_options": {
++    "match_00401550.cpp": [
++      "/Ob1"
++    ]
++  }
++}

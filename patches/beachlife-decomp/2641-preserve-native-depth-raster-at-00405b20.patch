@@ -1,0 +1,242 @@
+diff --git b/src/resource_depth_rasters.cpp a/src/resource_depth_rasters.cpp
+index 58063e9..433cb75 100644
+--- b/src/resource_depth_rasters.cpp
++++ a/src/resource_depth_rasters.cpp
+@@ -782,237 +782,3 @@ void ResourceRasterAt00402880(unsigned short* destination, const unsigned char*
+         }
+     }
+ }
+-
+-// Depth-tested blended raster at half size: the RLE sprite is decoded in full,
+-// but only the odd columns of its even rows are drawn, one pixel per 2x2 block
+-// of the four-byte depth surface (the position is halved as well). The depth
+-// moves as in the full-size rasters.
+-// FUNCTION: BEACHLIFE 0x00405b20
+-void ResourceRasterAt00405b20(unsigned short* destination, const unsigned char* source, const unsigned short* palette,
+-    unsigned int stride, int x, int y, int width, int height, int left, int top, int right, int bottom,
+-    unsigned int flags, int frame_word)
+-{
+-    int row;
+-    int column = 0;
+-    unsigned char mode;
+-    signed char packet;
+-    bool toggle;
+-    unsigned int old;
+-    unsigned int* output;
+-    if (y & 1)
+-        flags += 8;
+-    unsigned int* base = reinterpret_cast<unsigned int*>(destination) + (y / 2 * stride + x / 2);
+-    unsigned int depth = ((unsigned short)flags + frame_word * 0xfff8) << 16;
+-
+-    // Nothing is clipped.
+-    if (left <= 0 && top <= 0 && right >= width && bottom >= height)
+-    {
+-        for (row = 0; row < height; row++)
+-        {
+-            if (frame_word++ < 0)
+-                depth -= 0x80000;
+-            else
+-                depth += 0x100000;
+-            bool even;
+-            if (row & 1)
+-                even = false;
+-            else
+-                even = true;
+-            output = base + row / 2 * stride;
+-            column = 0;
+-            while (column < width)
+-            {
+-                packet = *source++;
+-                if (packet >= 0)
+-                {
+-                    while (packet--)
+-                    {
+-                        if ((column & 1) && even)
+-                        {
+-                            old = *output & 0xffff0000;
+-                            if (old <= depth)
+-                            {
+-                                mode = *source & 0xc0;
+-                                if (frame_word > 0)
+-                                    *output = BlendDepthPixel(mode, *source, output, palette, old, old);
+-                                else
+-                                    *output = BlendDepthPixel(mode, *source, output, palette, old, depth);
+-                            }
+-                            output++;
+-                        }
+-                        source++;
+-                        column++;
+-                    }
+-                }
+-                else
+-                {
+-                    packet = -packet;
+-                    while (packet--)
+-                    {
+-                        if ((column & 1) && even)
+-                            output++;
+-                        column++;
+-                    }
+-                }
+-            }
+-        }
+-        return;
+-    }
+-
+-    // Left edge clipped.
+-    if (left > 0)
+-    {
+-        for (int skip = top; skip > 0; skip--)
+-        {
+-            column = 0;
+-            if (frame_word++ < 0)
+-                depth -= 0x80000;
+-            else
+-                depth += 0x100000;
+-            while (column < width)
+-            {
+-                packet = *source++;
+-                if (packet >= 0)
+-                {
+-                    column += packet;
+-                    source += packet;
+-                }
+-                else
+-                {
+-                    column -= packet;
+-                }
+-            }
+-        }
+-
+-        for (row = 0; row < bottom - top; row++)
+-        {
+-            bool odd = row % 2 != 0;
+-            output = base + row / 2 * stride;
+-            int remaining_left = left;
+-            column = 0;
+-            if (frame_word++ < 0)
+-                depth -= 0x80000;
+-            else
+-                depth += 0x100000;
+-            while (column < width)
+-            {
+-                toggle = column & 1;
+-                packet = *source++;
+-                if (packet >= 0)
+-                {
+-                    while (packet--)
+-                    {
+-                        if (remaining_left != 0)
+-                            remaining_left--;
+-                        else
+-                        {
+-                            if (toggle && odd)
+-                            {
+-                                old = *output & 0xffff0000;
+-                                if (old <= depth)
+-                                {
+-                                    mode = *source & 0xc0;
+-                                    if (frame_word > 0)
+-                                        *output = BlendDepthPixel(mode, *source, output, palette, old, old);
+-                                    else
+-                                        *output = BlendDepthPixel(mode, *source, output, palette, old, depth);
+-                                }
+-                                toggle = false;
+-                                output++;
+-                            }
+-                            else if (odd)
+-                                toggle = true;
+-                        }
+-                        source++;
+-                        column++;
+-                    }
+-                }
+-                else
+-                {
+-                    packet = -packet;
+-                    while (remaining_left != 0 && packet != 0)
+-                    {
+-                        remaining_left--;
+-                        column++;
+-                        packet--;
+-                    }
+-                    output += packet / 2;
+-                    column += packet;
+-                }
+-            }
+-        }
+-        return;
+-    }
+-
+-    // Top, right or bottom edge clipped.
+-    for (int skip = top; skip > 0; skip--)
+-    {
+-        column = 0;
+-        if (frame_word++ < 0)
+-            depth -= 0x80000;
+-        else
+-            depth += 0x100000;
+-        while (column < width)
+-        {
+-            packet = *source++;
+-            if (packet >= 0)
+-            {
+-                column += packet;
+-                source += packet;
+-            }
+-            else
+-            {
+-                column -= packet;
+-            }
+-        }
+-    }
+-
+-    for (row = 0; row < bottom - top; row++)
+-    {
+-        bool odd = row % 2 != 0;
+-        output = base + row / 2 * stride;
+-        column = 0;
+-        if (frame_word++ < 0)
+-            depth -= 0x80000;
+-        else
+-            depth += 0x100000;
+-        while (column < width)
+-        {
+-            toggle = column & 1;
+-            packet = *source++;
+-            if (packet >= 0)
+-            {
+-                while (packet--)
+-                {
+-                    if (column < right)
+-                    {
+-                        if (toggle && odd)
+-                        {
+-                            old = *output & 0xffff0000;
+-                            if (old <= depth)
+-                            {
+-                                mode = *source & 0xc0;
+-                                if (frame_word > 0)
+-                                    *output = BlendDepthPixel(mode, *source, output, palette, old, old);
+-                                else
+-                                    *output = BlendDepthPixel(mode, *source, output, palette, old, depth);
+-                            }
+-                            toggle = false;
+-                            output++;
+-                        }
+-                        else if (odd)
+-                            toggle = true;
+-                    }
+-                    source++;
+-                    column++;
+-                }
+-            }
+-            else
+-            {
+-                if (column < right)
+-                    output -= packet / 2;
+-                column -= packet;
+-            }
+-        }
+-    }
+-}
