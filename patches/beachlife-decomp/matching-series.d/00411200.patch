@@ -1,0 +1,139 @@
+diff --git a/fixtures/game.d/fixture_00411200.cpp b/fixtures/game.d/fixture_00411200.cpp
+new file mode 100644
+index 0000000..3428e26
+--- /dev/null
++++ b/fixtures/game.d/fixture_00411200.cpp
+@@ -0,0 +1,7 @@
++#include "startup_screen_renderer.h"
++
++// Compile/link retention only; never execute this comparison image.
++extern "C" __declspec(dllexport) void Fixture_00411200(ScreenRequestRenderer* item, int surface, const char* path)
++{
++    item->SaveSurfaceAsJpeg(surface, path);
++}
+diff --git a/metadata.d/00411200.csv b/metadata.d/00411200.csv
+new file mode 100644
+index 0000000..e54e8cb
+--- /dev/null
++++ b/metadata.d/00411200.csv
+@@ -0,0 +1,2 @@
++address,type,size,symbol
++0x00411200,function,856,?SaveSurfaceAsJpeg@ScreenRequestRenderer@@QAEXHPBD@Z
+diff --git a/src/match_00411200.cpp b/src/match_00411200.cpp
+new file mode 100644
+index 0000000..a9d2153
+--- /dev/null
++++ b/src/match_00411200.cpp
+@@ -0,0 +1,86 @@
++#include "startup_directdraw_surface.h"
++#include "startup_screen_item.h"
++#include "startup_screen_renderer.h"
++#include "startup_screen_renderer_inlines.h"
++#include "surface_error_sink.h"
++#include "tga_image.h"
++
++#include <string.h>
++
++// FUNCTION: BEACHLIFE 0x00411200
++void ScreenRequestRenderer::SaveSurfaceAsJpeg(int surface, const char* path)
++{
++    ScreenSurfacePosition* entry = surfaces[surface];
++    int columns = entry->width;
++    int rows = entry->height;
++    TgaImage* image = new TgaImage(columns, rows, 24, 0);
++    unsigned char* output = image->pixels;
++    current_surface = surface;
++    if (format_44 == 0)
++    {
++        SurfaceDescription description;
++        memset(&description, 0, sizeof(description));
++        description.size = sizeof(description);
++        description.flags = 7;
++        description.caps = 0x840;
++        description.width = columns;
++        description.height = rows;
++        DirectDrawSurface7Prefix* copy;
++        SurfaceResult result = draw->vtable->CreateSurface(draw, &description, &copy, 0);
++        if (result < 0)
++            IgnoreSurfaceError(result);
++        DirectDrawSurface7Prefix* source = surfaces[surface]->surface;
++        result = copy->vtable->Blt(copy, 0, source, 0, 0x1000000, 0);
++        if (result < 0)
++            IgnoreSurfaceError(result);
++        SurfaceDescription locked;
++        memset(&locked, 0, sizeof(locked));
++        locked.size = sizeof(locked);
++        if (copy->vtable->Lock(copy, 0, &locked, 0, 0) >= 0)
++        {
++            int pitch = locked.pitch / 2;
++            for (int y = 0; y < rows; y++)
++            {
++                for (int x = 0; x < columns; x++)
++                {
++                    unsigned short* pixel = static_cast<unsigned short*>(locked.pixels) + y * pitch + x;
++                    int red = static_cast<unsigned char>(*pixel >> 8) & 0xf8;
++                    int green = (*pixel >> 3) & 0xfc;
++                    int blue = static_cast<unsigned char>(*pixel << 3);
++                    output[(y * columns + x) * 3] = red + (red >> 5);
++                    output[(y * columns + x) * 3 + 1] = green + (green >> 6);
++                    output[(y * columns + x) * 3 + 2] = blue + (blue >> 5);
++                }
++            }
++        }
++        copy->vtable->Release(copy);
++    }
++    else
++    {
++        unsigned short* pixels = AccessPixels();
++        if (pixels)
++        {
++            for (int y = 0; y < rows; y++)
++            {
++                for (int x = 0; x < columns; x++)
++                {
++                    unsigned short* pixel = pixels + y * columns + x;
++                    int red = (*pixel >> 7) & 0xf8;
++                    int green = (*pixel >> 2) & 0xf8;
++                    int blue = static_cast<unsigned char>(*pixel << 3);
++                    output[(y * columns + x) * 3] = red + (red >> 5);
++                    output[(y * columns + x) * 3 + 1] = green + (green >> 5);
++                    output[(y * columns + x) * 3 + 2] = blue + (blue >> 5);
++                }
++            }
++        }
++        UnlockPixels();
++    }
++    ScreenRectangle area;
++    area.top = 0;
++    area.left = 0;
++    area.bottom = rows;
++    area.right = columns;
++    ExportJpegImage(&area, image->pixels, path, 80);
++    delete image;
++}
+diff --git a/targets/beachlife-uk-1.1.d/00411200.json b/targets/beachlife-uk-1.1.d/00411200.json
+new file mode 100644
+index 0000000..ffb5180
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/00411200.json
+@@ -0,0 +1,20 @@
++{
++  "functions": [
++    {
++      "address": "0x00411200",
++      "size": 856,
++      "name": "ScreenRequestRenderer::SaveSurfaceAsJpeg",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment."
++    }
++  ],
++  "source_compile_options": {
++    "match_00411200.cpp": [
++      "/GX",
++      "/Ob1"
++    ]
++  },
++  "stlport_sources": [
++    "match_00411200.cpp",
++    "fixture_00411200.cpp"
++  ]
++}
