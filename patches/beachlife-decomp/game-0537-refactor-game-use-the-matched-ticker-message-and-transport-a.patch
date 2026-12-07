@@ -1,0 +1,425 @@
+diff --git a/src/startup_ticker_methods.cpp b/src/startup_ticker_methods.cpp
+index 0f6fb4043768a456a74cc13e1c01d75bb33112e0..7caa1e6501b1b5817418410105a55dcf42f7f53a 100644
+--- a/src/startup_ticker_methods.cpp
++++ b/src/startup_ticker_methods.cpp
+@@ -332,45 +332,35 @@ void VariableTicker::AddHistory(const char* key, unsigned int id)
+ // FUNCTION: BEACHLIFE 0x0042a300
+ void VariableTicker::AddMessage(const char* key, unsigned int id, unsigned char flag)
+ {
+-    for (unsigned int i = 0; i < suppressed_count_7c; ++i)
++    unsigned int count = suppressed_count_7c;
++    for (unsigned int i = 0; i < count; i++)
++    {
+         if (suppressed_84[i] == flag)
+             return;
+-    if (screen_manager->CanShowTickerMessage())
++    }
++    unsigned char can_show = screen_manager->CanShowTickerMessage();
++    if (can_show)
+     {
+         screen_manager->ShowTickerMessage(key, 2);
+         AddHistory(key, id);
+-        return;
+     }
+-    if (pending_00.Size() > 15)
++    else
+     {
+-        TickerQueuedMessage* oldest = pending_00.Front();
+-        if (pending_00.begin.current == pending_00.begin.last - 1)
++        if (pending_00.Size() > 15)
+         {
+-            DeallocateImageListPointerSlots(pending_00.begin.first, 32);
+-            ++pending_00.begin.node;
+-            pending_00.begin.first = *pending_00.begin.node;
+-            pending_00.begin.last = pending_00.begin.first + 32;
+-            pending_00.begin.current = pending_00.begin.first;
++            TickerQueuedMessage* oldest = pending_00.Front();
++            pending_00.PopFront();
++            DeleteQueuedMessage(oldest);
+         }
+-        else
+-            ++pending_00.begin.current;
+-        DeleteQueuedMessage(oldest);
+-    }
+-    TickerQueuedMessage* message = new (std::nothrow) TickerQueuedMessage;
+-    if (message)
+-    {
+-        message->text_04 = 0;
+-        message->key_08 = 0;
+-    }
+-    message->id_00 = id;
+-    message->key_08 = CopyTickerKey(key);
+-    if (pending_00.end.current == pending_00.end.last - 1)
+-        pending_00.AppendBlock(message);
+-    else
+-    {
+-        if (pending_00.end.current)
+-            ::new (pending_00.end.current) TickerQueuedMessage*(message);
+-        ++pending_00.end.current;
++        TickerQueuedMessage* message = new (std::nothrow) TickerQueuedMessage;
++        if (message)
++        {
++            message->text_04 = 0;
++            message->key_08 = 0;
++        }
++        message->id_00 = id;
++        message->key_08 = CopyTickerKey(key);
++        pending_00.PushBack(message);
+     }
+ }
+ 
+diff --git a/src/startup_variable_transport_arrival.cpp b/src/startup_variable_transport_arrival.cpp
+index 8bdb2069c9bc1b5e0974798e912632caa1830dc2..c505a238798796364e0a28a426a2279bf847f1a8 100644
+--- a/src/startup_variable_transport_arrival.cpp
++++ b/src/startup_variable_transport_arrival.cpp
+@@ -1,3 +1,4 @@
++#include "startup_float_to_integer.h"
+ #include "startup_pointer_list_operations.h"
+ #include "startup_variable_state.h"
+ #include "window_activation.h"
+@@ -6,136 +7,159 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++// Drops the processed record from the queue it was taken from.
++static void FinishRecord(VariableTransport* transport, WorldTransportRecord* record)
++{
++    switch (record->repeat_5b0)
++    {
++    case 3:
++        ErasePointerListNode<WorldTransportNode>(transport->pending_08.Begin());
++        ::operator delete(record);
++        break;
++    case 0:
++    {
++        CircularListIterator removed;
++        removed.node = transport->cursor_04;
++        transport->cursor_04 = transport->cursor_04->next;
++        ErasePointerListNode<WorldTransportNode>(removed);
++        ::operator delete(record);
++        break;
++    }
++    default:
++        transport->cursor_04 = transport->cursor_04->next;
++        break;
++    }
++}
++
+ // FUNCTION: BEACHLIFE 0x0042cc20
+ unsigned char VariableTransport::TakeArrival(WorldTransportArrival* arrival)
+ {
+     if (cursor_04 == scheduled_00.head || (scheduled_00.Empty() && pending_08.Empty()))
+         return 0;
++    unsigned char result = 0;
+     WorldTransportRecord* record = static_cast<WorldTransportNode*>(
+         pending_08.Empty() ? cursor_04 : pending_08.head->next)
+                                        ->record;
+-    if (!(window_deactivation_state->render_value_160 >= record->time_5a8))
+-        return 0;
+-    if ((record->repeat_5b0 == 0 || record->repeat_5b0 == 2) && window_deactivation_state->day_15c < record->day_5ac)
+-    {
+-        cursor_04 = cursor_04->next;
+-        return 0;
+-    }
+-    memset(arrival->guests, 0, sizeof(arrival->guests));
+-    arrival->count = 0;
+-    unsigned int guest_count = variable_catalog->guest_count_18;
+-    arrival->set_happiness = 0;
+-    switch (record->kind_00)
++    if (window_deactivation_state->render_value_160 >= record->time_5a8)
+     {
+-    case 0:
+-    case 1:
+-    {
+-        unsigned int count = static_cast<unsigned int>(record->count_5a4);
+-        if (record->kind_00 == 0)
++        result = 1;
++        switch (record->repeat_5b0)
+         {
+-            if (count != 0)
+-                count = static_cast<unsigned int>(rand()) % count;
+-            if (count == 0)
+-                count = 1;
+-        }
+-        arrival->count = count;
+-        for (unsigned int i = 0; i < count; ++i)
+-            ++arrival->guests[static_cast<unsigned int>(rand()) % guest_count];
+-        break;
+-    }
+-    case 2:
+-        for (unsigned int i = 0; i < guest_count; ++i)
+-        {
+-            if (strlen(record->names_54[i]) != 0)
++        case 0:
++        case 2:
++            if (window_deactivation_state->day_15c < record->day_5ac)
+             {
+-                unsigned int id = variable_catalog->FindGuest(record->names_54[i]);
+-                arrival->guests[id] = record->random_04[i] == 0 ? record->counts_554[i]
+-                                                                : static_cast<unsigned int>(rand()) % record->counts_554[i];
+-                arrival->count += arrival->guests[id];
++                cursor_04 = cursor_04->next;
++                result = 0;
++                break;
+             }
+-        }
+-        break;
+-    case 3:
+-    {
+-        previous_total_68 = male_5c + female_60;
+-        unsigned int happiness = window_deactivation_state->AverageGuestHappiness();
+-        arrival->count = 0;
+-        arrival->set_happiness = 1;
+-        int total = static_cast<int>(static_cast<double>(happiness) * 0.01f * record->count_5a4);
+-        if (total == 0)
+-            total = 2;
+-        float male_appeal = 0.0f;
+-        float female_appeal = 0.0f;
+-        unsigned int count;
+-        VariableEntity** buildings = variable_world->ByType(2, &count);
+-        for (unsigned int i = 0; i < count; ++i)
+-        {
+-            male_appeal = static_cast<float>(static_cast<double>(buildings[i]->MaleAppeal()) + male_appeal);
+-            female_appeal = static_cast<float>(static_cast<double>(buildings[i]->FemaleAppeal()) + female_appeal);
+-        }
+-        int male_count = static_cast<int>(static_cast<double>(male_appeal) / (static_cast<double>(female_appeal) + male_appeal) * total);
+-        int female_count = static_cast<int>(static_cast<unsigned int>(total) - static_cast<unsigned int>(male_count));
+-        float male_weight = 0.0f;
+-        float female_weight = 0.0f;
+-        for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
+-        {
+-            if (variable_catalog->Guest(i)->word_1c4 == 0)
+-                male_weight += weights_0c[i];
+-            else
+-                female_weight += weights_0c[i];
+-        }
+-        if (!(male_weight > 0.000001f) && male_count != 0)
++            [[fallthrough]];
++        default:
+         {
+-            for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
++            memset(arrival->guests, 0, sizeof(arrival->guests));
++            arrival->count = 0;
++            unsigned int guest_count = variable_catalog->guest_count_18;
++            arrival->set_happiness = 0;
++            switch (record->kind_00)
+             {
+-                if (variable_catalog->Guest(i)->word_1c4 == 0)
++            case 0:
++            case 1:
++            {
++                unsigned int count = static_cast<unsigned int>(record->count_5a4);
++                if (record->kind_00 == 0)
+                 {
+-                    double weight = static_cast<double>(rand()) * 0.000030518509447574615f;
+-                    weights_0c[i] = static_cast<float>(weight);
+-                    male_weight = static_cast<float>(weight + male_weight);
++                    if (count != 0)
++                        count = static_cast<unsigned int>(rand()) % count;
++                    if (count == 0)
++                        count = 1;
+                 }
++                arrival->count = count;
++                for (unsigned int i = 0; i < count; ++i)
++                    ++arrival->guests[static_cast<unsigned int>(rand()) % guest_count];
++                break;
+             }
+-        }
+-        if (!(female_weight > 0.000001f) && female_count != 0)
+-        {
+-            for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
++            case 2:
++                for (unsigned int i = 0; i < guest_count; ++i)
++                {
++                    if (strlen(record->names_54[i]) != 0)
++                    {
++                        unsigned int id = variable_catalog->FindGuest(record->names_54[i]);
++                        arrival->guests[id] = record->random_04[i] == 0 ? record->counts_554[i]
++                                                                        : static_cast<unsigned int>(rand()) % record->counts_554[i];
++                        arrival->count += arrival->guests[id];
++                    }
++                }
++                break;
++            case 3:
+             {
+-                if (variable_catalog->Guest(i)->word_1c4 == 1)
++                previous_total_68 = male_5c + female_60;
++                unsigned int happiness = window_deactivation_state->AverageGuestHappiness();
++                arrival->count = 0;
++                arrival->set_happiness = 1;
++                int total = TruncateFloatToWord(static_cast<long double>(happiness) * 0.01f * record->count_5a4);
++                if (total == 0)
++                    total = 2;
++                float male_appeal = 0.0f;
++                float female_appeal = 0.0f;
++                unsigned int count;
++                VariableEntity** buildings = variable_world->ByType(2, &count);
++                for (unsigned int i = 0; i < count; ++i)
++                {
++                    male_appeal = static_cast<float>(static_cast<double>(buildings[i]->MaleAppeal()) + male_appeal);
++                    female_appeal = static_cast<float>(static_cast<double>(buildings[i]->FemaleAppeal()) + female_appeal);
++                }
++                int male_count = TruncateFloatToWord(static_cast<long double>(male_appeal) / (static_cast<long double>(female_appeal) + male_appeal) * total);
++                int female_count = static_cast<int>(static_cast<unsigned int>(total) - static_cast<unsigned int>(male_count));
++                float male_weight = 0.0f;
++                float female_weight = 0.0f;
++                for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
++                {
++                    if (variable_catalog->Guest(i)->word_1c4 == 0)
++                        male_weight += weights_0c[i];
++                    else
++                        female_weight += weights_0c[i];
++                }
++                if (!(male_weight > 0.000001f) && male_count != 0)
++                {
++                    for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
++                    {
++                        if (variable_catalog->Guest(i)->word_1c4 == 0)
++                        {
++                            double weight = static_cast<double>(rand()) * 0.000030518509447574615f;
++                            weights_0c[i] = static_cast<float>(weight);
++                            male_weight = static_cast<float>(weight + male_weight);
++                        }
++                    }
++                }
++                if (!(female_weight > 0.000001f) && female_count != 0)
+                 {
+-                    double weight = static_cast<double>(rand()) * 0.000030518509447574615f;
+-                    weights_0c[i] = static_cast<float>(weight);
+-                    female_weight = static_cast<float>(weight + female_weight);
++                    for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
++                    {
++                        if (variable_catalog->Guest(i)->word_1c4 == 1)
++                        {
++                            double weight = static_cast<double>(rand()) * 0.000030518509447574615f;
++                            weights_0c[i] = static_cast<float>(weight);
++                            female_weight = static_cast<float>(weight + female_weight);
++                        }
++                    }
+                 }
++                for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
++                {
++                    bool female = variable_catalog->Guest(i)->word_1c4 != 0;
++                    arrival->guests[i] = TruncateFloatToWord(static_cast<long double>(weights_0c[i]) / (female ? female_weight : male_weight) * (female ? female_count : male_count));
++                    arrival->count += arrival->guests[i];
++                }
++                last_count_64 = arrival->count;
++                break;
+             }
++            }
++            male_5c = 0;
++            female_60 = 0;
++            for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
++                weights_0c[i] = 0.0f;
++            FinishRecord(this, record);
+         }
+-        for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
+-        {
+-            bool female = variable_catalog->Guest(i)->word_1c4 != 0;
+-            arrival->guests[i] = static_cast<int>(static_cast<double>(weights_0c[i]) / (female ? female_weight : male_weight) * (female ? female_count : male_count));
+-            arrival->count += arrival->guests[i];
+         }
+-        last_count_64 = arrival->count;
+-        break;
+-    }
+-    }
+-    male_5c = 0;
+-    female_60 = 0;
+-    for (unsigned int i = 0; i < variable_catalog->guest_count_18; ++i)
+-        weights_0c[i] = 0.0f;
+-    if (record->repeat_5b0 == 0)
+-    {
+-        CircularListIterator removed;
+-        removed.node = cursor_04;
+-        cursor_04 = cursor_04->next;
+-        ErasePointerListNode<WorldTransportNode>(removed);
+-        ::operator delete(record);
+-    }
+-    else if (record->repeat_5b0 == 3)
+-    {
+-        ErasePointerListNode<WorldTransportNode>(pending_08.Begin());
+-        ::operator delete(record);
+     }
+-    else
+-        cursor_04 = cursor_04->next;
+-    return 1;
++    return result;
+ }
+diff --git a/src/startup_variable_transport_queries.cpp b/src/startup_variable_transport_queries.cpp
+index 5866e3565894d5f6d389b0e0fa63e6b5f3a4abcb..2774d566e4f24be252d173394df79be6059f85b3 100644
+--- a/src/startup_variable_transport_queries.cpp
++++ b/src/startup_variable_transport_queries.cpp
+@@ -12,49 +12,53 @@ float VariableTransport::FindNext(unsigned char mode, unsigned int* value)
+     if (PointerListDistance(list_iterator_1, list_iterator_2) == 0)
+         return -1.0f;
+     unsigned int day = window_deactivation_state->day_15c;
+-    float current = static_cast<float>(static_cast<double>(day) * 24.0f + window_deactivation_state->render_value_160);
+-    float closest = 0.0f;
+-    float result = -1.0f;
+-    unsigned int selected_day = day;
+-    unsigned int schedule_day = mode;
++    float now = static_cast<float>(static_cast<double>(day) * 24.0f + window_deactivation_state->render_value_160);
+     bool found = false;
++    float best_delta = 0.0f;
++    unsigned int best_day = day;
++    float result = -1.0f;
++    // Retail leaves the record day unset for repeat kinds above 2; its register
++    // starts with the mode argument and then keeps the previous record's day.
++    unsigned int record_day = mode;
+     for (CircularListNode* node = scheduled_00.head->next; node != scheduled_00.head; node = node->next)
+     {
+         WorldTransportRecord* record = static_cast<WorldTransportNode*>(node)->record;
+         switch (record->repeat_5b0)
+         {
+         case 0:
+-            schedule_day = record->day_5ac;
++            record_day = record->day_5ac;
+             break;
+         case 1:
+-            schedule_day = day;
++            record_day = day;
+             break;
+         case 2:
+-            schedule_day = day < record->day_5ac ? record->day_5ac : day;
++            record_day = record->day_5ac;
++            if (day >= record_day)
++                record_day = day;
+             break;
+         }
+-        double time = static_cast<double>(schedule_day) * 24.0f + record->time_5a8;
+-        if (!(time > current))
++        double time = static_cast<double>(record_day) * 24.0f + record->time_5a8;
++        if (!(time > now))
+         {
+             if (record->repeat_5b0 != 1)
+                 continue;
+-            schedule_day = day + 1;
+-            time = static_cast<double>(schedule_day) * 24.0f + record->time_5a8;
+-            if (!(time > current))
++            record_day = day + 1;
++            time = static_cast<double>(record_day) * 24.0f + record->time_5a8;
++            if (!(time > now))
+                 continue;
+         }
+-        double delta = time - current;
+-        if (!(delta >= closest) || !found)
++        double delta = time - now;
++        if (!(delta >= best_delta) || !found)
+         {
+-            closest = static_cast<float>(delta);
+-            result = record->time_5a8;
+-            selected_day = schedule_day;
+             found = true;
++            best_delta = static_cast<float>(delta);
++            best_day = record_day;
++            result = record->time_5a8;
+         }
+     }
+-    if (result > -1.0f && mode != 0 && selected_day != day)
++    if (result > -1.0f && mode && best_day != day)
+         result = -1.0f;
+-    *value = selected_day;
++    *value = best_day;
+     return result;
+ }
+ 
