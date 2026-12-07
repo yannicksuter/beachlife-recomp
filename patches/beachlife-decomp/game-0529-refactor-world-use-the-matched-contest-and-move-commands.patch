@@ -1,0 +1,1182 @@
+diff --git a/src/startup_world_entity18_commands.cpp b/src/startup_world_entity18_commands.cpp
+index 984201c2b14c0700a758f46628d1beec543bcd87..c553267f2b2eaa669512581d55e6b57711f54427 100644
+--- a/src/startup_world_entity18_commands.cpp
++++ b/src/startup_world_entity18_commands.cpp
+@@ -2,295 +2,482 @@
+ #include "window_activation.h"
+ #include <cstdlib>
+ 
+-static float ContestAnimation(WorldEntity18* entity, const char* name)
+-{
+-    ScreenWorldPosition position = { entity->position_30.x, entity->position_30.y, entity->position_30.z };
+-    return entity->keyline_state_44->SetAnimation(name, window_deactivation_state->time_158, &position);
+-}
++// Contest animation names, read through their retail pointer variables.
++extern const char* animation_wtsc_walk_nb;         // WTSC_WALK_NB
++extern const char* animation_wts_wait_to_walk_dry; // WTS_WAIT_TO_WALK_DRY
++extern const char* animation_wts_walk_dry;         // WTS_WALK_DRY
++extern const char* animation_wts_walk_wet;         // WTS_WALK_WET
+ 
+-static void QueueContestCommand(unsigned int sender, unsigned int recipient, unsigned int kind, unsigned int argument, float delay)
+-{
+-    ScreenModeCommand command;
+-    command.words[0] = sender;
+-    command.words[1] = recipient;
+-    command.words[2] = kind;
+-    command.words[3] = 0;
+-    command.words[4] = argument;
+-    screen_mode_commands->QueueDelayed(&command, delay);
+-}
++// GLOBAL: BEACHLIFE 0x0057d234
++const char* animation_wtsc_wait = "WTSC_WAIT";
++// GLOBAL: BEACHLIFE 0x0057d238
++const char* animation_wtsc_excite = "WTSC_EXCITE";
++// GLOBAL: BEACHLIFE 0x0057d244
++const char* animation_wtsc_walk_wb = "WTSC_WALK_WB";
++// GLOBAL: BEACHLIFE 0x0057d248
++const char* animation_wtsc_pickup = "WTSC_PICKUP";
++// GLOBAL: BEACHLIFE 0x0057d24c
++const char* animation_wtsc_walk_to_pose = "WTSC_WALK_TO_POSE";
++// GLOBAL: BEACHLIFE 0x0057d250
++const char* animation_wtsc_throw = "WTSC_THROW";
++// GLOBAL: BEACHLIFE 0x0057d258
++const char* animation_wtsc_watch = "WTSC_WATCH";
++// GLOBAL: BEACHLIFE 0x0057d25c
++const char* animation_wts_wait1 = "WTS_WAIT1";
++// GLOBAL: BEACHLIFE 0x0057d260
++const char* animation_wts_wait2 = "WTS_WAIT2";
++// GLOBAL: BEACHLIFE 0x0057d264
++const char* animation_wts_wait3 = "WTS_WAIT3";
++// GLOBAL: BEACHLIFE 0x0057d268
++const char* animation_wts_wait4 = "WTS_WAIT4";
++// GLOBAL: BEACHLIFE 0x0057d26c
++const char* animation_wts_wait5 = "WTS_WAIT5";
++// GLOBAL: BEACHLIFE 0x0057d270
++const char* animation_wts_wait6 = "WTS_WAIT6";
++// GLOBAL: BEACHLIFE 0x0057d274
++const char* animation_wts_wait_to_dance_dry = "WTS_WAIT_TO_DANCE_DRY";
++// GLOBAL: BEACHLIFE 0x0057d278
++const char* animation_wts_dance1_dry = "WTS_DANCE1_DRY";
++// GLOBAL: BEACHLIFE 0x0057d27c
++const char* animation_wts_dance2_dry = "WTS_DANCE2_DRY";
++// GLOBAL: BEACHLIFE 0x0057d280
++const char* animation_wts_dance3_dry = "WTS_DANCE3_DRY";
++// GLOBAL: BEACHLIFE 0x0057d284
++const char* animation_wts_dance_to_wait_dry = "WTS_DANCE_TO_WAIT_DRY";
++// GLOBAL: BEACHLIFE 0x0057d290
++const char* animation_wts_walk_to_wait_dry = "WTS_WALK_TO_WAIT_DRY";
++// GLOBAL: BEACHLIFE 0x0057d294
++const char* animation_wts_react1 = "WTS_REACT1";
++// GLOBAL: BEACHLIFE 0x0057d298
++const char* animation_wts_react2 = "WTS_REACT2";
++// GLOBAL: BEACHLIFE 0x0057d29c
++const char* animation_wts_react3 = "WTS_REACT3";
++// GLOBAL: BEACHLIFE 0x0057d2a0
++const char* animation_wts_react4 = "WTS_REACT4";
++// GLOBAL: BEACHLIFE 0x0057d2a4
++const char* animation_wts_react5 = "WTS_REACT5";
++// GLOBAL: BEACHLIFE 0x0057d2a8
++const char* animation_wts_react6 = "WTS_REACT6";
++// GLOBAL: BEACHLIFE 0x0057d2ac
++const char* animation_wts_wait_to_dance_wet = "WTS_WAIT_TO_DANCE_WET";
++// GLOBAL: BEACHLIFE 0x0057d2b0
++const char* animation_wts_dance1_wet = "WTS_DANCE1_WET";
++// GLOBAL: BEACHLIFE 0x0057d2b4
++const char* animation_wts_dance2_wet = "WTS_DANCE2_WET";
++// GLOBAL: BEACHLIFE 0x0057d2b8
++const char* animation_wts_dance3_wet = "WTS_DANCE3_WET";
++// GLOBAL: BEACHLIFE 0x0057d2c0
++const char* animation_wts_wait_to_walk_wet = "WTS_WAIT_TO_WALK_WET";
+ 
+-static void QueueContestStep(WorldEntity18* entity, float delay)
++static inline ScreenWorldPosition WorldPosition(VariableEntity* entity)
+ {
+-    QueueContestCommand(entity->id_28, entity->id_28, 0x39, 0, delay);
++    return entity->position_30;
+ }
+ 
+-static void BroadcastContestCommand(WorldEntity18* entity, unsigned int kind, unsigned int argument, float delay)
++// Current sprite frame (the building's facing).
++static inline int Frame(VariableEntity* entity)
+ {
+-    ScreenModeCommand command;
+-    command.words[0] = entity->id_28;
+-    command.words[1] = entity->id_28;
+-    command.words[2] = kind;
+-    command.words[3] = 0;
+-    command.words[4] = argument;
+-    command.words[5] = 0x3e;
+-    command.words[6] = 0;
+-    variable_world->FindObject(entity->owner_100)->AsBuilding()->events_170->BroadcastGuests(&command, delay);
++    return entity->keyline_state_44->word_18;
+ }
+ 
+-static void MoveContestEntity(WorldEntity18* entity, ScreenMapPosition position)
++static inline float ClockTime()
+ {
+-    ScreenModeCommand command;
+-    command.words[0] = entity->id_28;
+-    command.words[1] = entity->id_28;
+-    command.words[2] = 5;
+-    command.words[3] = static_cast<int>(position.x);
+-    command.words[4] = static_cast<int>(position.y);
+-    screen_mode_commands->QueueCommand(&command);
+-}
+-
+-static void NotifyContestAttendants(WorldEntity18* entity)
+-{
+-    unsigned int count;
+-    VariableEntity** entities = variable_world->ByType(18, &count);
+-    ScreenModeCommand command;
+-    command.words[0] = entity->id_28;
+-    command.words[1] = 0;
+-    command.words[2] = 0x3c;
+-    command.words[3] = 0;
+-    command.words[4] = 0;
+-    for (unsigned int index = 0; index < count; ++index)
+-    {
+-        WorldEntity18* attendant = static_cast<WorldEntity18*>(entities[index]);
+-        if (attendant->owner_100 == entity->owner_100 && attendant->type_fc == 3)
+-        {
+-            command.words[1] = attendant->id_28;
+-            screen_mode_commands->QueueCommand(&command);
+-        }
+-    }
++    return window_deactivation_state->time_158;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x0049c320
+ bool WorldEntity18::Unknown14(ScreenModeCommand* command)
+ {
+-    static const char* const waiting[] = { "WTS_WAIT1", "WTS_WAIT2", "WTS_WAIT3", "WTS_WAIT4", "WTS_WAIT5", "WTS_WAIT6", "WTS_WAIT_TO_DANCE_DRY" };
+-    static const char* const reacting[] = { "WTS_REACT1", "WTS_REACT2", "WTS_REACT3", "WTS_REACT4", "WTS_REACT5", "WTS_REACT6" };
+-    static const char* const dancing[] = { "WTS_DANCE1_DRY", "WTS_DANCE2_DRY", "WTS_DANCE3_DRY", "WTS_DANCE_TO_WAIT_DRY" };
+-    static const char* const wet_dancing[] = { "WTS_DANCE1_WET", "WTS_DANCE2_WET", "WTS_DANCE3_WET" };
+     float duration;
+-    switch (static_cast<unsigned int>(command->words[2]))
++    // Retail returns this unset after command 0x3b; the only caller (the command dispatcher) discards it.
++    bool result = false;
++    unsigned int count_39;
++    switch (command->words[2].data)
+     {
+     case 0x3b:
+         flag_108 = 1;
+-        // Retail returns an unwritten stack byte here (mov al, [esp+0x47] at 0x0049c355); the dispatcher discards it.
+-        return false;
++        break;
+     case 0x16:
++    {
+         if (state_3c == 4)
+         {
+-            duration = ContestAnimation(this, "WTS_WALK_TO_WAIT_DRY");
++            float clock_106 = window_deactivation_state->time_158;
++            duration = keyline_state_44->SetAnimation(animation_wts_walk_to_wait_dry, clock_106, &position_30);
+             keyline_state_44->word_08 = 2;
+-            int rotation = variable_world->FindObject(owner_100)->keyline_state_44->rotation_18;
+-            keyline_state_44->SelectVariant((13 - 2 * rotation) % 8);
+-            QueueContestStep(this, duration);
++            keyline_state_44->SelectVariant((13 - 2 * static_cast<int>(variable_world->FindObject(owner_100)->keyline_state_44->word_18)) % 8);
++            ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++            screen_mode_commands->QueueDelayed(&step, duration);
++            return true;
+         }
+         else if (state_3c == 0)
+         {
+             if (type_fc == 3)
+             {
+-                if (action_f4 == 8)
++                switch (action_f4)
++                {
++                case 5:
+                 {
+-                    duration = ContestAnimation(this, "WTSC_WALK_TO_POSE");
++                    switch (rand() % 2)
++                    {
++                    case 0:
++                        duration = window_deactivation_state->time_158;
++                        duration = keyline_state_44->SetAnimation(animation_wtsc_wait, duration, &position_30);
++                        break;
++                    case 1:
++                        duration = window_deactivation_state->time_158;
++                        duration = keyline_state_44->SetAnimation(animation_wtsc_excite, duration, &position_30);
++                        break;
++                    }
++                    keyline_state_44->SelectVariant(((5 - static_cast<int>(variable_world->FindObject(owner_100)->keyline_state_44->word_18)) * 2) % 8);
+                     keyline_state_44->word_08 = 2;
+-                    int rotation = variable_world->FindObject(owner_100)->keyline_state_44->rotation_18;
+-                    keyline_state_44->SelectVariant(((5 - rotation) * 2) % 8);
+-                    QueueContestCommand(id_28, contestant_f8, 0x3c, 0, duration);
++                    ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                    screen_mode_commands->QueueDelayed(&step, duration);
++                    return true;
+                 }
+-                else if (action_f4 == 6)
++                case 6:
+                 {
+                     action_f4 = 7;
+-                    duration = ContestAnimation(this, "WTSC_PICKUP");
+-                    BroadcastContestCommand(this, 0x3c, 1, duration);
++                    float clock_140 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wtsc_pickup, clock_140, &position_30);
++                    ScreenModeCommand broadcast(id_28, id_28, 0x3c, 0, 1, 0.0f, 0x3e);
++                    variable_world->FindObject(owner_100)->AsBuilding()->events_170->BroadcastGuests(&broadcast, duration);
+                     keyline_state_44->word_08 = 2;
+-                    QueueContestStep(this, duration);
++                    ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                    screen_mode_commands->QueueDelayed(&step, duration);
++                    return true;
+                 }
+-                else if (action_f4 == 5)
++                case 8:
+                 {
+-                    duration = ContestAnimation(this, rand() % 2 ? "WTSC_EXCITE" : "WTSC_WAIT");
+-                    int rotation = variable_world->FindObject(owner_100)->keyline_state_44->rotation_18;
+-                    keyline_state_44->SelectVariant(((5 - rotation) * 2) % 8);
++                    float clock_150 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wtsc_walk_to_pose, clock_150, &position_30);
+                     keyline_state_44->word_08 = 2;
+-                    QueueContestStep(this, duration);
++                    keyline_state_44->SelectVariant(((5 - static_cast<int>(variable_world->FindObject(owner_100)->keyline_state_44->word_18)) * 2) % 8);
++                    ScreenModeCommand step(id_28, contestant_f8, 0x3c, 0, 0);
++                    screen_mode_commands->QueueDelayed(&step, duration);
++                    return true;
++                }
+                 }
+             }
+             else
+             {
+-                int rotation = variable_world->FindObject(owner_100)->keyline_state_44->rotation_18;
+-                keyline_state_44->SelectVariant((11 - 2 * rotation) % 8);
++                keyline_state_44->SelectVariant((11 - 2 * static_cast<int>(variable_world->FindObject(owner_100)->keyline_state_44->word_18)) % 8);
+                 action_f4 = 1;
+-                duration = ContestAnimation(this, "WTS_WALK_TO_WAIT_DRY");
++                duration = window_deactivation_state->time_158;
++                duration = keyline_state_44->SetAnimation(animation_wts_walk_to_wait_dry, duration, &position_30);
+                 keyline_state_44->word_08 = 2;
+-                QueueContestStep(this, duration);
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
+             }
+         }
+         else if (state_3c == 6)
+         {
+             if (type_fc == 3)
+             {
+-                ScreenModeCommand response;
+-                response.words[0] = id_28;
+-                response.words[1] = owner_100;
+-                response.words[2] = 0x3b;
+-                response.words[3] = 0;
+-                response.words[4] = 0;
+-                screen_mode_commands->QueueCommand(&response);
++                ScreenModeCommand finished(id_28, owner_100, 0x3b, 0, 0);
++                screen_mode_commands->QueueCommand(&finished);
+             }
+             inactive_04 = 1;
+         }
+         return true;
++    }
+     case 0x3c:
++    {
+         if (state_3c == 4)
+         {
+-            if (action_f4 == 0 || action_f4 == 5)
++            switch (action_f4)
+             {
+-                ContestAnimation(this, action_f4 == 0 ? "WTS_WALK_DRY" : "WTS_WALK_WET");
++            case 0:
++                keyline_state_44->SetAnimation(animation_wts_walk_dry, ClockTime(), &position_30);
+                 keyline_state_44->word_08 = 0;
+-            }
+-            else if (action_f4 == 1)
++                return true;
++            case 1:
+                 action_f4 = 2;
++                return true;
++            case 5:
++                keyline_state_44->SetAnimation(animation_wts_walk_wet, ClockTime(), &position_30);
++                keyline_state_44->word_08 = 0;
++                return true;
++            }
+         }
+-        else if (action_f4 == 8)
+-        {
+-            action_f4 = 9;
+-            duration = ContestAnimation(this, "WTSC_THROW");
+-            BroadcastContestCommand(this, 0x3c, 2, duration);
+-            keyline_state_44->word_08 = 2;
+-            QueueContestStep(this, duration);
+-        }
+-        else if (action_f4 == 5)
++        else
+         {
+-            contestant_f8 = command->words[0];
+-            action_f4 = 6;
+-            ContestAnimation(this, "WTSC_WALK_NB");
+-            keyline_state_44->word_08 = 0;
+-            WorldBuildingEntity* building = variable_world->FindObject(owner_100)->AsBuilding();
+-            unsigned int rotation = building->keyline_state_44->word_18;
+-            ScreenMapPosition point;
+-            if (rotation == 0)
++            switch (action_f4)
+             {
+-                ScreenWorldPosition position = { building->position_30.x, building->position_30.y, building->position_30.z };
+-                point.x = ScreenWorldPosition(position).x + 78.0f;
+-                point.y = ScreenWorldPosition(position).y - 354.0f;
+-            }
+-            else if (rotation == 3)
++            case 5:
+             {
+-                ScreenWorldPosition position = { building->position_30.x, building->position_30.y, building->position_30.z };
+-                point.x = ScreenWorldPosition(position).x + 64.0f;
+-                point.y = ScreenWorldPosition(position).y - 234.0f;
++                contestant_f8 = command->words[0].data;
++                action_f4 = 6;
++                keyline_state_44->SetAnimation(animation_wtsc_walk_nb, ClockTime(), &position_30);
++                keyline_state_44->word_08 = 0;
++                ScreenMapPosition offset_225;
++                WorldBuildingEntity* building = variable_world->FindObject(owner_100)->AsBuilding();
++                ScreenMapPosition target;
++                switch (Frame(building))
++                {
++                case 0:
++                    target.x = WorldPosition(building).x + 78.0f;
++                    target.y = WorldPosition(building).y - 354.0f;
++                    break;
++                case 3:
++                    target.x = WorldPosition(building).x + 64.0f;
++                    target.y = WorldPosition(building).y - 234.0f;
++                    break;
++                default:
++                {
++                    offset_225.x = 78.0f;
++                    offset_225.y = -354.0f;
++                    ScreenMapPosition point_226 = CurrentScreenTerrain()->BuildingOffset(building->TilePosition(),
++                        building->BuildingDefinition()->footprint_x_1d4,
++                        building->BuildingDefinition()->footprint_y_1d8,
++                        offset_225,
++                        Frame(building));
++                    target.x = point_226.x;
++                    target.y = point_226.y;
++                    break;
++                }
++                }
++                ScreenModeCommand move(id_28, id_28, 5, static_cast<int>(target.x), static_cast<int>(target.y));
++                screen_mode_commands->QueueCommand(&move);
++                break;
+             }
+-            else
++            case 8:
+             {
+-                ScreenPoint tile = building->TilePosition();
+-                point = CurrentScreenTerrain()->BuildingOffset(tile, building->BuildingDefinition()->footprint_x_1d4, building->BuildingDefinition()->footprint_y_1d8, { 78.0f, -354.0f }, rotation);
++                action_f4 = 9;
++                float clock_243 = window_deactivation_state->time_158;
++                duration = keyline_state_44->SetAnimation(animation_wtsc_throw, clock_243, &position_30);
++                ScreenModeCommand broadcast(id_28, id_28, 0x3c, 0, 2, 0.0f, 0x3e);
++                variable_world->FindObject(owner_100)->AsBuilding()->events_170->BroadcastGuests(&broadcast, duration);
++                keyline_state_44->word_08 = 2;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
++            }
+             }
+-            MoveContestEntity(this, point);
+         }
+         return true;
++    }
+     case 0x39:
++    {
+         if (state_3c == 4)
+         {
+             switch (action_f4)
+             {
+             case 0:
++            {
+                 if (flag_5c)
+                     break;
+-                NotifyContestAttendants(this);
+-                duration = ContestAnimation(this, waiting[rand() % 6]);
++                VariableEntity** entities_266 = variable_world->ByType(0x12, &count_39);
++                ScreenModeCommand notify(id_28, 0, 0x3c, 0, 0);
++                for (unsigned int index = 0; index < count_39; ++index)
++                    if (static_cast<WorldEntity18*>(entities_266[index])->owner_100 == owner_100
++                        && static_cast<WorldEntity18*>(entities_266[index])->type_fc == 3)
++                    {
++                        notify.words[1] = entities_266[index]->id_28;
++                        screen_mode_commands->QueueCommand(&notify);
++                    }
++                switch (rand() % 6)
++                {
++                case 0:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait1, duration, &position_30);
++                    break;
++                case 1:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait2, duration, &position_30);
++                    break;
++                case 2:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait3, duration, &position_30);
++                    break;
++                case 3:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait4, duration, &position_30);
++                    break;
++                case 4:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait5, duration, &position_30);
++                    break;
++                case 5:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait6, duration, &position_30);
++                    break;
++                }
+                 keyline_state_44->word_08 = 2;
+                 action_f4 = 1;
+-                QueueContestStep(this, duration);
+-                break;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
++            }
+             case 1:
+-                duration = ContestAnimation(this, waiting[rand() % 6]);
++            {
++                switch (rand() % 6)
++                {
++                case 0:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait1, duration, &position_30);
++                    break;
++                case 1:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait2, duration, &position_30);
++                    break;
++                case 2:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait3, duration, &position_30);
++                    break;
++                case 3:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait4, duration, &position_30);
++                    break;
++                case 4:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait5, duration, &position_30);
++                    break;
++                case 5:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait6, duration, &position_30);
++                    break;
++                }
+                 keyline_state_44->word_08 = 2;
+-                QueueContestStep(this, duration);
+-                break;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
++            }
+             case 2:
+-                NotifyContestAttendants(this);
+-                duration = ContestAnimation(this, reacting[rand() % 6]);
++            {
++                VariableEntity** entities_343 = variable_world->ByType(0x12, &count_39);
++                ScreenModeCommand notify(id_28, 0, 0x3c, 0, 0);
++                for (unsigned int index = 0; index < count_39; ++index)
++                    if (static_cast<WorldEntity18*>(entities_343[index])->owner_100 == owner_100
++                        && static_cast<WorldEntity18*>(entities_343[index])->type_fc == 3)
++                    {
++                        notify.words[1] = entities_343[index]->id_28;
++                        screen_mode_commands->QueueCommand(&notify);
++                    }
++                switch (rand() % 6)
++                {
++                case 0:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_react1, duration, &position_30);
++                    break;
++                case 1:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_react2, duration, &position_30);
++                    break;
++                case 2:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_react3, duration, &position_30);
++                    break;
++                case 3:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_react4, duration, &position_30);
++                    break;
++                case 4:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_react5, duration, &position_30);
++                    break;
++                case 5:
++                    duration = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_react6, duration, &position_30);
++                    break;
++                }
+                 keyline_state_44->word_08 = 2;
+                 action_f4 = 3;
+-                QueueContestStep(this, duration);
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
+                 if (rand() % 10 == 0)
+                 {
+-                    ScreenModeCommand response;
+-                    response.words[0] = id_28;
+-                    response.words[1] = id_28;
+-                    response.words[2] = 0x49;
+-                    response.words[3] = 0;
+-                    response.words[4] = 5;
+-                    response.words[5] = 0x3e;
+-                    response.words[6] = 0;
++                    ScreenModeCommand cheer(id_28, id_28, 0x49, 0, 5, 0.0f, 0x3e);
+                     VariableEventSchedule* events = variable_world->FindObject(owner_100)->AsBuilding()->events_170;
+-                    float delay = static_cast<float>(static_cast<double>(rand()) * 0.000030518509447574615f - 0.5f + duration);
+-                    events->BroadcastGuests(&response, delay);
++                    events->BroadcastGuests(&cheer, static_cast<double>(rand()) * 3.0518509447574615e-05f - 0.5f + duration);
+                 }
+                 break;
++            }
+             case 3:
++            {
+                 action_f4 = 4;
+-                duration = ContestAnimation(this, "WTS_WAIT_TO_DANCE_WET");
+-                QueueContestStep(this, duration);
++                float clock_393 = window_deactivation_state->time_158;
++                duration = keyline_state_44->SetAnimation(animation_wts_wait_to_dance_wet, clock_393, &position_30);
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
+                 keyline_state_44->word_08 = 2;
+-                break;
++                return true;
++            }
+             case 4:
+-                duration = ContestAnimation(this, wet_dancing[rand() % 3]);
++            {
++                switch (rand() % 3)
++                {
++                case 0:
++                {
++                    float clock_405 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_dance1_wet, clock_405, &position_30);
++                    break;
++                }
++                case 1:
++                {
++                    {
++                        float clock_411 = window_deactivation_state->time_158;
++                        duration = keyline_state_44->SetAnimation(animation_wts_dance2_wet, clock_411, &position_30);
++                        break;
++                    }
++                }
++                case 2:
++                {
++                    float clock_417;
++                    clock_417 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_dance3_wet, clock_417, &position_30);
++                    break;
++                }
++                }
+                 keyline_state_44->word_08 = 2;
+                 action_f4 = 5;
+-                QueueContestStep(this, duration);
+-                break;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
++            }
+             case 5:
++            {
+                 action_f4 = 6;
+-                duration = ContestAnimation(this, "WTS_WAIT_TO_WALK_WET");
+-                QueueContestStep(this, duration);
++                float clock_430 = window_deactivation_state->time_158;
++                duration = keyline_state_44->SetAnimation(animation_wts_wait_to_walk_wet, clock_430, &position_30);
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
+                 keyline_state_44->word_08 = 2;
+-                break;
++                return true;
++            }
+             case 6:
+             {
+-                unsigned int count;
+-                ScreenModeCommand response;
+-                response.words[0] = id_28;
+-                response.words[1] = id_28;
+-                response.words[2] = 3;
+-                response.words[3] = 0;
+-                response.words[4] = 0;
+                 if (!flag_108)
+                 {
+-                    screen_mode_commands->QueueCommand(&response);
+-                    VariableEntity** entities = variable_world->ByType(18, &count);
+-                    for (unsigned int index = 0; index < count; ++index)
++                    VariableEntity** entities_443;
++                    ScreenModeCommand turn(id_28, id_28, 3, 0, 0);
++                    screen_mode_commands->QueueCommand(&turn);
++                    unsigned int count_442;
++                    entities_443 = variable_world->ByType(0x12, &count_442);
++                    for (unsigned int index = 0; index < count_442; ++index)
+                     {
+-                        WorldEntity18* next = static_cast<WorldEntity18*>(entities[index]);
+-                        if (next->owner_100 == owner_100 && next->type_fc == (type_fc + 1) % 3)
++                        WorldEntity18* contestant = static_cast<WorldEntity18*>(entities_443[index]);
++                        if (contestant->owner_100 == owner_100 && contestant->type_fc == (type_fc + 1) % 3)
+                         {
+-                            response.words[1] = next->id_28;
+-                            response.words[4] = 4;
+-                            break;
++                            turn.words[1] = contestant->id_28;
++                            turn.words[4] = 4;
++                            index = count_442;
+                         }
+                     }
+-                    screen_mode_commands->QueueCommand(&response);
++                    screen_mode_commands->QueueCommand(&turn);
++                    return true;
+                 }
+                 else
+                 {
+-                    VariableEntity** entities = variable_world->ByType(18, &count);
+-                    response.words[1] = 0;
+-                    response.words[4] = 6;
+-                    for (unsigned int index = 0; index < count; ++index)
+-                    {
+-                        WorldEntity18* next = static_cast<WorldEntity18*>(entities[index]);
+-                        if (next->owner_100 == owner_100)
++                    unsigned int count_457;
++                    VariableEntity** entities_458 = variable_world->ByType(0x12, &count_457);
++                    ScreenModeCommand finish(id_28, 0, 3, 0, 6);
++                    for (unsigned int index = 0; index < count_457; ++index)
++                        if (static_cast<WorldEntity18*>(entities_458[index])->owner_100 == owner_100)
+                         {
+-                            response.words[1] = next->id_28;
+-                            screen_mode_commands->QueueCommand(&response);
++                            finish.words[1] = entities_458[index]->id_28;
++                            screen_mode_commands->QueueCommand(&finish);
+                         }
+-                    }
+                 }
+                 break;
+             }
+@@ -302,51 +489,148 @@ bool WorldEntity18::Unknown14(ScreenModeCommand* command)
+             {
+             case 1:
+             {
+-                int animation = rand() % 7;
+-                if (animation == 6)
++                switch (rand() % 7)
++                {
++                case 0:
++                {
++                    float clock_480 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait1, clock_480, &position_30);
++                    break;
++                }
++                case 1:
++                {
++                    float clock_486 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait2, clock_486, &position_30);
++                    break;
++                }
++                case 2:
++                {
++                    float clock_492 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait3, clock_492, &position_30);
++                    break;
++                }
++                case 3:
++                {
++                    float clock_498 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait4, clock_498, &position_30);
++                    break;
++                }
++                case 4:
++                {
++                    float clock_504 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait5, clock_504, &position_30);
++                    break;
++                }
++                case 5:
++                {
++                    float clock_510 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait6, clock_510, &position_30);
++                    break;
++                }
++                case 6:
++                {
+                     action_f4 = 2;
+-                duration = ContestAnimation(this, waiting[animation]);
++                    float clock_517 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_wait_to_dance_dry, clock_517, &position_30);
++                    break;
++                }
++                }
+                 keyline_state_44->word_08 = 2;
+-                QueueContestStep(this, duration);
+-                break;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
+             }
+             case 2:
+             {
+-                int animation = rand() % 4;
+-                if (animation == 3)
++                switch (rand() % 4)
++                {
++                case 0:
++                {
++                    float clock_532 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_dance1_dry, clock_532, &position_30);
++                    break;
++                }
++                case 1:
++                {
++                    float clock_538 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_dance2_dry, clock_538, &position_30);
++                    break;
++                }
++                case 2:
++                {
++                    float clock_544 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_dance3_dry, clock_544, &position_30);
++                    break;
++                }
++                case 3:
++                {
+                     action_f4 = 1;
+-                duration = ContestAnimation(this, dancing[animation]);
++                    float clock_551 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wts_dance_to_wait_dry, clock_551, &position_30);
++                    break;
++                }
++                }
+                 keyline_state_44->word_08 = 2;
+-                QueueContestStep(this, duration);
+-                break;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
+             }
+             case 5:
+-                duration = ContestAnimation(this, rand() % 2 ? "WTSC_EXCITE" : "WTSC_WAIT");
++            {
++                switch (rand() % 2)
++                {
++                case 0:
++                {
++                    float clock_566 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wtsc_wait, clock_566, &position_30);
++                    break;
++                }
++                case 1:
++                {
++                    float clock_572 = window_deactivation_state->time_158;
++                    duration = keyline_state_44->SetAnimation(animation_wtsc_excite, clock_572, &position_30);
++                    break;
++                }
++                }
+                 keyline_state_44->word_08 = 2;
+-                QueueContestStep(this, duration);
+-                break;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
++            }
+             case 7:
++            {
++                WorldBuildingEntity* building;
+                 action_f4 = 8;
+-                ContestAnimation(this, "WTSC_WALK_WB");
++                keyline_state_44->SetAnimation(animation_wtsc_walk_wb, ClockTime(), &position_30);
++                ScreenMapPosition offset_585(-28.0f, -266.0f);
+                 keyline_state_44->word_08 = 0;
+-                {
+-                    ScreenMapPosition offset = { -28.0f, -266.0f };
+-                    WorldBuildingEntity* building = variable_world->FindObject(owner_100)->AsBuilding();
+-                    ScreenPoint tile = building->TilePosition();
+-                    ScreenMapPosition point = CurrentScreenTerrain()->BuildingOffset(tile, building->BuildingDefinition()->footprint_x_1d4, building->BuildingDefinition()->footprint_y_1d8, offset, building->keyline_state_44->word_18);
+-                    MoveContestEntity(this, point);
+-                }
+-                break;
++                building = variable_world->FindObject(owner_100)->AsBuilding();
++                ScreenMapPosition point_588 = CurrentScreenTerrain()->BuildingOffset(building->TilePosition(),
++                    building->BuildingDefinition()->footprint_x_1d4,
++                    building->BuildingDefinition()->footprint_y_1d8,
++                    offset_585,
++                    Frame(building));
++                ScreenModeCommand move(id_28, id_28, 5, static_cast<int>(point_588.x), static_cast<int>(point_588.y));
++                screen_mode_commands->QueueCommand(&move);
++                return true;
++            }
+             case 9:
++            {
+                 action_f4 = 5;
+-                duration = ContestAnimation(this, "WTSC_WATCH");
++                float clock_600 = window_deactivation_state->time_158;
++                duration = keyline_state_44->SetAnimation(animation_wtsc_watch, clock_600, &position_30);
+                 keyline_state_44->word_08 = 2;
+-                QueueContestStep(this, duration);
+-                break;
++                ScreenModeCommand step(id_28, id_28, 0x39, 0, 0);
++                screen_mode_commands->QueueDelayed(&step, duration);
++                return true;
++            }
+             }
+         }
+         return true;
++    }
+     default:
+-        return WorldPedestrianEntity::Unknown14(command);
++        result = WorldPedestrianEntity::Unknown14(command);
++        break;
+     }
++    return result;
+ }
+diff --git a/src/startup_world_moving_commands.cpp b/src/startup_world_moving_commands.cpp
+index fd8fa75f232a4f9ba692d03720fb69aa028be34a..294636461f9ceefaa2ac63efc20f1dfc782aee0b 100644
+--- a/src/startup_world_moving_commands.cpp
++++ b/src/startup_world_moving_commands.cpp
+@@ -46,35 +46,6 @@ static void MarkMotionWaiting(WorldMovingEntity* entity)
+     entity->word_e8 = MotionWord(window_deactivation_state->clock_158);
+ }
+ 
+-static void FindOrdinaryMotionRoute(WorldMovingEntity* entity, ScreenPoint& start, ScreenPoint& end,
+-    unsigned char* success, bool water, bool cell_test)
+-{
+-    bool permitted;
+-    if (cell_test)
+-        permitted = world_subsystem_18->CanUseRouteCell(start, water ? 4 : 1)
+-                 && world_subsystem_18->CanUseRouteCell(end, water ? 4 : 1);
+-    else
+-        permitted = (MotionTileFlags(start) & 0x80000000u) && (MotionTileFlags(end) & 0x80000000u);
+-    if (permitted && DifferentMotionTiles(start, end))
+-    {
+-        if (water)
+-            entity->route_b8 = world_subsystem_18->FindWaterRoute(start, end, success, 0);
+-        else
+-            entity->route_b8 = world_subsystem_18->FindLandRoute(start, end, success, 0);
+-    }
+-    else if (DifferentMotionTiles(start, end))
+-    {
+-        if (entity->AdjustRouteEndpoints(&start, &end, 0x80000000u))
+-        {
+-            if (water)
+-                entity->route_b8 = world_subsystem_18->FindWaterRoute(start, end, success, 0);
+-            else
+-                entity->route_b8 = world_subsystem_18->FindLandRoute(start, end, success, 0);
+-        }
+-        entity->NotifyRouteTransition(&start, &end, 0x80000000u);
+-    }
+-}
+-
+ static void CheckDirectMotionRoute(WorldMovingEntity* entity, ScreenPoint start, ScreenPoint end)
+ {
+     bool start_blocked = !(MotionTileFlags(start) & 0x10000082u);
+@@ -88,55 +59,58 @@ static void CheckDirectMotionRoute(WorldMovingEntity* entity, ScreenPoint start,
+     }
+ }
+ 
++// The common start of the moves to an object (commands 6, 9 and 14): leave the
++// current route and aim at the named object's entrance, staff point, approach
++// point or position.
++static void PrepareEntityMove(WorldMovingEntity* entity, ScreenModeCommand* command, ScreenPoint& start, ScreenPoint& end)
++{
++    entity->word_a0 = 1;
++    entity->SetMotionPosition({ entity->position_30.x, entity->position_30.y });
++    if (entity->flags_d0[1])
++        entity->word_9c = entity->word_98;
++    if (entity->route_b8)
++    {
++        world_subsystem_18->ReleaseRoute(entity->route_b8);
++        entity->route_b8 = 0;
++    }
++    entity->word_98 = command->words[4];
++    entity->word_8c = entity->word_90 = entity->word_94 = 0;
++    entity->flag_5c = 1;
++    start = MotionStartTile(entity, entity->word_9c);
++    VariableEntity* target = entity->word_98 != ~0u ? variable_world->FindObject(entity->word_98)
++                                                    : reinterpret_cast<VariableEntity*>(command);
++    ScreenWorldPosition destination;
++    if (target->kind_2c == 2)
++    {
++        destination = command->words[3] ? target->AsBuilding()->StaffPosition()
++                                        : target->AsBuilding()->EntrancePosition();
++        StoreMotionDestination(entity, destination);
++        end = overlay_map->WorldToTile(&destination);
++    }
++    else if (target->kind_2c == 1)
++    {
++        destination = target->AsScenery()->ApproachPosition();
++        StoreMotionDestination(entity, destination);
++        end = overlay_map->WorldToTile(&destination);
++    }
++    else
++    {
++        end = target->TilePosition();
++        StoreMotionDestination(entity, MotionWorldPosition(target));
++    }
++}
++
+ // FUNCTION: BEACHLIFE 0x00484120
+ bool WorldMovingEntity::Unknown14(ScreenModeCommand* command)
+ {
+-    auto prepare_entity = [&](ScreenPoint& start, ScreenPoint& end)
+-    {
+-        word_a0 = 1;
+-        SetMotionPosition({ position_30.x, position_30.y });
+-        if (flags_d0[1])
+-            word_9c = word_98;
+-        if (route_b8)
+-        {
+-            world_subsystem_18->ReleaseRoute(route_b8);
+-            route_b8 = 0;
+-        }
+-        word_98 = command->words[4];
+-        word_8c = word_90 = word_94 = 0;
+-        flag_5c = 1;
+-        start = MotionStartTile(this, word_9c);
+-        VariableEntity* target = word_98 != ~0u ? variable_world->FindObject(word_98)
+-                                                : reinterpret_cast<VariableEntity*>(command);
+-        ScreenWorldPosition destination;
+-        if (target->kind_2c == 2)
+-        {
+-            destination = command->words[3] ? target->AsBuilding()->StaffPosition()
+-                                            : target->AsBuilding()->EntrancePosition();
+-            StoreMotionDestination(this, destination);
+-            end = overlay_map->WorldToTile(&destination);
+-        }
+-        else if (target->kind_2c == 1)
+-        {
+-            destination = target->AsScenery()->ApproachPosition();
+-            StoreMotionDestination(this, destination);
+-            end = overlay_map->WorldToTile(&destination);
+-        }
+-        else
+-        {
+-            end = target->TilePosition();
+-            StoreMotionDestination(this, MotionWorldPosition(target));
+-        }
+-    };
+     switch (static_cast<int>(command->words[2]))
+     {
+     case 15:
+         PrepareMove(command);
+-        if (!ReachedDestination())
+-        {
+-            flag_5c = 1;
+-            MarkMotionWaiting(this);
+-        }
++        if (ReachedDestination())
++            return true;
++        flag_5c = 1;
++        MarkMotionWaiting(this);
+         return true;
+     case 16:
+     {
+@@ -156,8 +130,6 @@ bool WorldMovingEntity::Unknown14(ScreenModeCommand* command)
+         StoreMotionDestination(this, destination);
+         return true;
+     }
+-    case 5:
+-    case 8:
+     case 13:
+     {
+         PrepareMove(command);
+@@ -168,65 +140,141 @@ bool WorldMovingEntity::Unknown14(ScreenModeCommand* command)
+         ScreenPoint end = overlay_map->WorldToTile(&destination);
+         flag_5c = 1;
+         unsigned char success = 1;
+-        int kind = command->words[2];
+-        if (kind == 8)
++        if (world_subsystem_18->CanUseRouteCell(start, 4) && world_subsystem_18->CanUseRouteCell(end, 4)
++            && DifferentMotionTiles(start, end))
++            route_b8 = world_subsystem_18->FindWaterRoute(start, end, &success, 0);
++        else if (DifferentMotionTiles(start, end))
+         {
+-            FindMotionRoute(&start, &end, &success, 0x10000082u);
+-            if (!route_b8)
+-                CheckDirectMotionRoute(this, start, end);
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000u))
++                route_b8 = world_subsystem_18->FindWaterRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000u);
+         }
+-        else
++        MarkMotionWaiting(this);
++        return true;
++    }
++    case 14:
++    {
++        ScreenPoint start;
++        ScreenPoint end;
++        PrepareEntityMove(this, command, start, end);
++        unsigned char success = 0;
++        if (world_subsystem_18->CanUseRouteCell(start, 4) && world_subsystem_18->CanUseRouteCell(end, 4)
++            && DifferentMotionTiles(start, end))
++            route_b8 = world_subsystem_18->FindWaterRoute(start, end, &success, 0);
++        else if (DifferentMotionTiles(start, end))
+         {
+-            FindOrdinaryMotionRoute(this, start, end, &success, kind == 13, true);
+-            if (kind == 5)
+-            {
+-                values_d8[0] = MotionFloat(std::rand() % 2 + 1);
+-                if (!route_b8)
+-                    QueueMotionFailure(this, 7);
+-            }
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000u))
++                route_b8 = world_subsystem_18->FindWaterRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000u);
+         }
++        values_d8[0] = MotionFloat(std::rand() % 2 + 1);
++        MarkMotionWaiting(this);
++        return true;
++    }
++    case 8:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            return true;
++        ScreenPoint start = MotionStartTile(this, word_9c);
++        ScreenWorldPosition destination = MotionDestination(this);
++        ScreenPoint end = overlay_map->WorldToTile(&destination);
++        flag_5c = 1;
++        unsigned char success = 1;
++        FindMotionRoute(&start, &end, &success, 0x10000082u);
++        if (!route_b8)
++            CheckDirectMotionRoute(this, start, end);
+         MarkMotionWaiting(this);
+         return true;
+     }
+-    case 6:
+     case 9:
+-    case 14:
+     {
+-        int kind = command->words[2];
+         ScreenPoint start;
+         ScreenPoint end;
+-        prepare_entity(start, end);
++        PrepareEntityMove(this, command, start, end);
+         unsigned char success = 0;
+-        if (kind == 9)
+-            FindMotionRoute(&start, &end, &success, 0x10000082u);
+-        else
+-            FindOrdinaryMotionRoute(this, start, end, &success, kind == 14, kind == 14);
++        FindMotionRoute(&start, &end, &success, 0x10000082u);
+         values_d8[0] = MotionFloat(std::rand() % 2 + 1);
+-        if (kind == 9 && !route_b8)
++        if (!route_b8)
+             CheckDirectMotionRoute(this, start, end);
+         MarkMotionWaiting(this);
+-        if (kind == 6 && !route_b8)
++        return true;
++    }
++    case 5:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            return true;
++        ScreenPoint start = MotionStartTile(this, word_9c);
++        ScreenWorldPosition destination = MotionDestination(this);
++        ScreenPoint end = overlay_map->WorldToTile(&destination);
++        flag_5c = 1;
++        unsigned char success = 1;
++        if (world_subsystem_18->CanUseRouteCell(start, 1) && world_subsystem_18->CanUseRouteCell(end, 1)
++            && DifferentMotionTiles(start, end))
++            route_b8 = world_subsystem_18->FindLandRoute(start, end, &success, 0);
++        else if (DifferentMotionTiles(start, end))
++        {
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000u))
++                route_b8 = world_subsystem_18->FindLandRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000u);
++        }
++        values_d8[0] = MotionFloat(std::rand() % 2 + 1);
++        if (!route_b8)
++            QueueMotionFailure(this, 7);
++        MarkMotionWaiting(this);
++        return true;
++    }
++    case 6:
++    {
++        ScreenPoint start;
++        ScreenPoint end;
++        PrepareEntityMove(this, command, start, end);
++        unsigned char success = 0;
++        if ((MotionTileFlags(start) & 0x80000000u) && (MotionTileFlags(end) & 0x80000000u)
++            && DifferentMotionTiles(start, end))
++            route_b8 = world_subsystem_18->FindLandRoute(start, end, &success, 0);
++        else if (DifferentMotionTiles(start, end))
++        {
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000u))
++                route_b8 = world_subsystem_18->FindLandRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000u);
++        }
++        values_d8[0] = MotionFloat(std::rand() % 2 + 1);
++        MarkMotionWaiting(this);
++        if (!route_b8)
+             QueueMotionFailure(this, 7);
+         return true;
+     }
+     case 10:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            return true;
++        word_a0 = 2;
++        flag_5c = 1;
++        ScreenPoint start = MotionStartTile(this, word_98);
++        ScreenWorldPosition destination = MotionDestination(this);
++        ScreenPoint end = overlay_map->WorldToTile(&destination);
++        unsigned char success = 1;
++        route_b8 = world_subsystem_18->FindLandRoute(start, end, &success, 1);
++        MarkMotionWaiting(this);
++        break;
++    }
++    default:
++        break;
+     case 11:
+     {
+         PrepareMove(command);
+         if (ReachedDestination())
+             return true;
+-        int kind = command->words[2];
+-        if (kind == 10)
+-            word_a0 = 2;
+         flag_5c = 1;
+         ScreenPoint start = MotionStartTile(this, word_98);
+         ScreenWorldPosition destination = MotionDestination(this);
+         ScreenPoint end = overlay_map->WorldToTile(&destination);
+         unsigned char success = 1;
+-        if (kind == 10)
+-            route_b8 = world_subsystem_18->FindLandRoute(start, end, &success, 1);
+-        else if ((MotionTileFlags(start) & 0x60000000u) && (MotionTileFlags(end) & 0x60000000u)
+-                 && DifferentMotionTiles(start, end))
++        if ((MotionTileFlags(start) & 0x60000000u) && (MotionTileFlags(end) & 0x60000000u)
++            && DifferentMotionTiles(start, end))
+             route_b8 = world_subsystem_18->FindVehicleRoute(start, end, &success);
+         else if (DifferentMotionTiles(start, end))
+         {
+@@ -235,7 +283,7 @@ bool WorldMovingEntity::Unknown14(ScreenModeCommand* command)
+             NotifyRouteTransition(&start, &end, 0x80000000u);
+         }
+         MarkMotionWaiting(this);
+-        return VariableEntity::Unknown14(command);
++        break;
+     }
+     case 12:
+     {
+@@ -353,7 +401,6 @@ bool WorldMovingEntity::Unknown14(ScreenModeCommand* command)
+             screen_mode_commands->QueueDelayed(&reached, 0.01f);
+         return true;
+     }
+-    default:
+-        return VariableEntity::Unknown14(command);
+     }
++    return VariableEntity::Unknown14(command);
+ }
