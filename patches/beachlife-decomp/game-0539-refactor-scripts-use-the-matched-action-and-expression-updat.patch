@@ -1,0 +1,825 @@
+diff --git a/src/startup_world_script_actions.cpp b/src/startup_world_script_actions.cpp
+index 3dfa94010bdd4585eced3776d8056b63fb0d7532..e6e1278e5cef906643c0193371032787758cec43 100644
+--- a/src/startup_world_script_actions.cpp
++++ b/src/startup_world_script_actions.cpp
+@@ -24,22 +24,16 @@ static unsigned int ScriptFloatBits(float value)
+     return bits;
+ }
+ 
+-static ScreenWorldPosition RandomScriptPosition(ScreenPoint* tile)
++static inline bool IsScriptTile(ScreenPoint tile)
+ {
+-    for (;;)
+-    {
+-        ScreenWorldPosition position;
+-        position.x = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 3998.0f + 1.0f);
+-        position.y = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 7998.0f + 1.0f);
+-        position.z = 0.0f;
+-        *tile = overlay_map->WorldToTile(&position);
+-        ScreenTerrainGrid* terrain = screen_terrain_grid;
+-        unsigned int index = (static_cast<unsigned int>(tile->y) % terrain->height_08) * terrain->width_04
+-                           + static_cast<unsigned int>(tile->x) % terrain->width_04;
+-        unsigned int flags = terrain->cells_0c[index].flags_48;
+-        if ((flags & 0x10000002) != 0 && (flags & 0x10) == 0)
+-            return position;
+-    }
++    ScreenTerrainGrid* terrain = screen_terrain_grid;
++    unsigned int flags = terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48;
++    return (flags & 0x10000002) != 0 && (flags & 0x10) == 0;
++}
++
++static inline ScreenTerrainCell* ScriptCell(ScreenTerrainGrid* grid, const ScreenPoint& tile)
++{
++    return &grid->cells_0c[grid->TileIndex(tile.x, tile.y)];
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x004db4b0
+@@ -49,9 +43,9 @@ void WorldSubsystem20::Action::Update()
+     {
+     case 0:
+     {
+-        unsigned int function = *static_cast<unsigned int*>(data_08);
+-        if (function != 7)
+-            window_deactivation_state->ExecuteScriptFunction(function);
++        unsigned int* function = static_cast<unsigned int*>(data_08);
++        if (*function != 7)
++            window_deactivation_state->ExecuteScriptFunction(*function);
+         break;
+     }
+     case 1:
+@@ -71,103 +65,122 @@ void WorldSubsystem20::Action::Update()
+             screen_mode_commands->QueueCommand(&command);
+         break;
+     }
+-    case 2:
++    case 4:
+     {
+-        if (window_deactivation_state->loading_438)
+-            break;
+-        WorldActionStateData* data = static_cast<WorldActionStateData*>(data_08);
+-        WorldSubsystem20* controller = window_deactivation_state->subsystem_20;
+-        unsigned int index = -1;
+-        unsigned int i = 0;
+-        for (; i < controller->count_32c; ++i)
++        WorldActionBranchData* data = static_cast<WorldActionBranchData*>(data_08);
++        Action* action;
++        if (Evaluate(WorldScriptValue { data->left_08.kind, data->left_08.data }, WorldScriptValue { data->right_10.kind, data->right_10.data }, data->comparison_18))
+         {
+-            if (std::strcmp(controller->names_330[i], data->name_00) == 0)
+-            {
+-                index = i;
+-                break;
+-            }
++            for (action = data->first_00; action; action = action->next)
++                action->Update();
+         }
+-        // Retail checks the search cursor, leaving an unmatched index at -1.
+-        if (i == static_cast<unsigned int>(-1))
+-            StartupFatal("Invalid State in WorldScript");
+-        ScreenModeCommand command;
+-        command.words[0] = -2;
+-        command.words[1] = -2;
+-        command.words[2] = 3;
+-        command.words[3] = 0;
+-        command.words[4] = index;
+-        if (data->delay_04 < 0.0f || data->delay_04 > 0.0f)
+-            screen_mode_commands->QueueDelayed(&command, data->delay_04);
+         else
+-            screen_mode_commands->QueueCommand(&command);
++        {
++            for (action = data->second_04; action; action = action->next)
++                action->Update();
++        }
+         break;
+     }
+-    case 4:
++    case 6:
+     {
+-        WorldActionBranchData* data = static_cast<WorldActionBranchData*>(data_08);
+-        Action* action = Evaluate(WorldScriptValue { data->left_08.kind, data->left_08.data }, WorldScriptValue { data->right_10.kind, data->right_10.data }, data->comparison_18)
+-                           ? data->first_00
+-                           : data->second_04;
+-        while (action)
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue left = window_deactivation_state->ReadScriptValue(data->left_00.kind, data->left_00.data);
++        WorldScriptValue right = window_deactivation_state->ReadScriptValue(data->right_08.kind, data->right_08.data);
++        WorldScriptValue result;
++        if (left.kind == 2)
+         {
+-            action->Update();
+-            action = action->next;
++            if (right.kind == 3)
++                right.data = static_cast<unsigned int>(ConvertWorldScriptInteger(right));
++            result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) + static_cast<unsigned int>(right.data));
++            result.kind = 2;
+         }
++        else
++        {
++            if (right.kind == 3)
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) + ScriptFloat(right.data)));
++            else
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) + static_cast<unsigned int>(right.data)));
++            result.kind = 3;
++        }
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, result);
+         break;
+     }
+-    case 6:
+     case 7:
++    {
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue left = window_deactivation_state->ReadScriptValue(data->left_00.kind, data->left_00.data);
++        WorldScriptValue right = window_deactivation_state->ReadScriptValue(data->right_08.kind, data->right_08.data);
++        WorldScriptValue result;
++        if (left.kind == 2)
++        {
++            if (right.kind == 3)
++                right.data = static_cast<unsigned int>(ConvertWorldScriptInteger(right));
++            result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) - static_cast<unsigned int>(right.data));
++            result.kind = 2;
++        }
++        else
++        {
++            if (right.kind == 3)
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) - ScriptFloat(right.data)));
++            else
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) - static_cast<unsigned int>(right.data)));
++            result.kind = 3;
++        }
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, result);
++        break;
++    }
+     case 8:
+-    case 9:
+     {
+         WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
+         WorldScriptValue left = window_deactivation_state->ReadScriptValue(data->left_00.kind, data->left_00.data);
+         WorldScriptValue right = window_deactivation_state->ReadScriptValue(data->right_08.kind, data->right_08.data);
+-        unsigned int type;
+-        unsigned int result;
++        WorldScriptValue result;
+         if (left.kind == 2)
+         {
+-            unsigned int a = static_cast<unsigned int>(left.data);
+-            unsigned int b = right.kind == 3 ? static_cast<unsigned int>(ConvertWorldScriptInteger(right))
+-                                             : static_cast<unsigned int>(right.data);
+-            if (kind_04 == 6)
+-                result = a + b;
+-            else if (kind_04 == 7)
+-                result = a - b;
+-            else if (kind_04 == 8)
+-                result = a / b;
++            if (right.kind == 3)
++                right.data = static_cast<unsigned int>(ConvertWorldScriptInteger(right));
++            result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) / static_cast<unsigned int>(right.data));
++            result.kind = 2;
++        }
++        else
++        {
++            if (right.kind == 3)
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) / ScriptFloat(right.data)));
+             else
+-                result = a * b;
+-            type = 2;
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) / static_cast<unsigned int>(right.data)));
++            result.kind = 3;
++        }
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, result);
++        break;
++    }
++    case 9:
++    {
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue left = window_deactivation_state->ReadScriptValue(data->left_00.kind, data->left_00.data);
++        WorldScriptValue right = window_deactivation_state->ReadScriptValue(data->right_08.kind, data->right_08.data);
++        WorldScriptValue result;
++        if (left.kind == 2)
++        {
++            if (right.kind == 3)
++                right.data = static_cast<unsigned int>(ConvertWorldScriptInteger(right));
++            result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) * static_cast<unsigned int>(right.data));
++            result.kind = 2;
+         }
+         else
+         {
+-            double a = ScriptFloat(left.data);
+-            double b = right.kind == 3 ? static_cast<double>(ScriptFloat(right.data))
+-                                       : static_cast<double>(static_cast<unsigned int>(right.data));
+-            float value;
+-            if (kind_04 == 6)
+-                value = static_cast<float>(a + b);
+-            else if (kind_04 == 7)
+-                value = static_cast<float>(a - b);
+-            else if (kind_04 == 8)
+-                value = static_cast<float>(a / b);
++            if (right.kind == 3)
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) * ScriptFloat(right.data)));
+             else
+-                value = static_cast<float>(a * b);
+-            type = 3;
+-            result = ScriptFloatBits(value);
++                result.data = ScriptFloatBits(static_cast<float>(static_cast<double>(ScriptFloat(left.data)) * static_cast<unsigned int>(right.data)));
++            result.kind = 3;
+         }
+-        if (kind_04 == 6)
+-            data = static_cast<WorldActionArithmeticData*>(data_08);
+-        WorldScriptValue value = { type, result };
+-        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, value);
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, result);
+         break;
+     }
+     case 10:
+     {
+         WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
+-        WorldScriptValue value = window_deactivation_state->ReadScriptValue(data->right_08.kind, data->right_08.data);
+-        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, value);
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, window_deactivation_state->ReadScriptValue(data->right_08.kind, data->right_08.data));
+         break;
+     }
+     case 11:
+@@ -178,22 +191,28 @@ void WorldSubsystem20::Action::Update()
+         if (window_deactivation_state->loading_438)
+             break;
+         WorldActionCreateData* data = static_cast<WorldActionCreateData*>(data_08);
+-        ScreenModeCommand command;
+-        command.words[0] = -2;
+-        command.words[1] = -2;
+-        command.words[2] = 0;
+-        command.words[3] = 0;
+-        command.words[4] = data->kind_00;
++        ScreenModeCommand command(-2, -2, 0, 0, data->kind_00);
+         if (data->kind_00 == 3)
+         {
+             ScreenEntityPlacement placement;
+-            for (int i = 0; i < data->count_18; ++i)
++            for (int i = 0; i < data->count_18; i++)
+             {
+-                std::strcpy(placement.name, data->name_04);
++                strcpy(placement.name, data->name_04);
+                 if (data->point_0c.x < 0 && data->point_0c.y < 0)
+                 {
++                    ScreenWorldPosition position;
++                    position.x = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 3998.0f + 1.0f);
++                    position.y = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 7998.0f + 1.0f);
++                    position.z = 0.0f;
+                     ScreenPoint tile;
+-                    ScreenWorldPosition position = RandomScriptPosition(&tile);
++                    tile = overlay_map->WorldToTile(&position);
++                    while (!IsScriptTile(tile))
++                    {
++                        position.x = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 3998.0f + 1.0f);
++                        position.y = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 7998.0f + 1.0f);
++                        position.z = 0.0f;
++                        tile = overlay_map->WorldToTile(&position);
++                    }
+                     placement.position.x = position.x;
+                     placement.position.y = position.y;
+                 }
+@@ -208,11 +227,10 @@ void WorldSubsystem20::Action::Update()
+         else if (data->kind_00 == 2)
+         {
+             ScreenBuildingPlacement placement;
+-            std::strcpy(placement.name, data->name_04);
+-            placement.tile = { data->point_0c.x, data->point_0c.y };
++            strcpy(placement.name, data->name_04);
++            placement.tile = data->point_0c;
+             placement.rotation = data->rotation_14;
+-            for (unsigned int i = 0; i < 5; ++i)
+-                placement.values_4c[i] = data->values_1c[i];
++            memcpy(placement.values_4c, data->values_1c, sizeof(placement.values_4c));
+             placement.word_60 = data->word_30;
+             placement.value_64 = data->value_34;
+             placement.word_68 = data->word_38;
+@@ -223,16 +241,31 @@ void WorldSubsystem20::Action::Update()
+         {
+             ScreenSceneryPlacement placement;
+             placement.word_4c = -2;
+-            std::strcpy(placement.name, data->name_04);
+-            std::strcpy(placement.model, data->model_08);
++            strcpy(placement.name, data->name_04);
++            strcpy(placement.model, data->model_08);
+             placement.enabled = 1;
+             placement.rotation = static_cast<unsigned char>(data->rotation_14);
+-            for (int i = 0; i < data->count_18; ++i)
++            for (int i = 0; i < data->count_18; i++)
+             {
+                 if (data->point_0c.x < 0 && data->point_0c.y < 0)
+-                    RandomScriptPosition(&placement.tile);
++                {
++                    ScreenWorldPosition position;
++                    position.x = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 3998.0f + 1.0f);
++                    position.y = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 7998.0f + 1.0f);
++                    position.z = 0.0f;
++                    ScreenPoint tile;
++                    tile = overlay_map->WorldToTile(&position);
++                    while (!IsScriptTile(tile))
++                    {
++                        position.x = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 3998.0f + 1.0f);
++                        position.y = static_cast<float>(std::rand() * static_cast<double>(1.0f / 32767.0f) * 7998.0f + 1.0f);
++                        position.z = 0.0f;
++                        tile = overlay_map->WorldToTile(&position);
++                    }
++                    placement.tile = tile;
++                }
+                 else
+-                    placement.tile = { data->point_0c.x, data->point_0c.y };
++                    placement.tile = data->point_0c;
+                 screen_mode_commands->QueuePlacement(&command, &placement);
+             }
+         }
+@@ -241,35 +274,32 @@ void WorldSubsystem20::Action::Update()
+         break;
+     }
+     case 13:
+-    case 14:
+     {
+         if (window_deactivation_state->loading_438)
+             break;
+-        ScreenPoint point;
+-        int count;
+-        int direction;
+-        if (kind_04 == 13)
+-        {
+-            WorldActionStripData* data = static_cast<WorldActionStripData*>(data_08);
+-            point = data->point_00;
+-            count = data->count_0c;
+-            direction = data->direction_08;
+-        }
+-        else
++        WorldActionStripData* data = static_cast<WorldActionStripData*>(data_08);
++        ScreenPoint point = data->point_00;
++        for (int i = 0; i < data->count_0c; i++)
+         {
+-            WorldActionGrassData* data = static_cast<WorldActionGrassData*>(data_08);
+-            point = data->point_00;
+-            count = data->count_0c;
+-            direction = data->direction_08;
++            ScreenTerrainCell* cell = ScriptCell(screen_terrain_grid, point);
++            cell->flags_48 |= 0x10000080;
++            world_cursor_names->UpdateTile(point.x, point.y, 0);
++            screen_terrain_grid->Step(point, data->direction_08, &point);
+         }
+-        for (int i = 0; i < count; ++i)
++        break;
++    }
++    case 14:
++    {
++        if (window_deactivation_state->loading_438)
++            break;
++        WorldActionGrassData* data = static_cast<WorldActionGrassData*>(data_08);
++        ScreenPoint point = data->point_00;
++        for (int i = 0; i < data->count_0c; i++)
+         {
+-            ScreenTerrainGrid* terrain = screen_terrain_grid;
+-            unsigned int index = (static_cast<unsigned int>(point.y) % terrain->height_08) * terrain->width_04
+-                               + static_cast<unsigned int>(point.x) % terrain->width_04;
+-            terrain->cells_0c[index].flags_48 |= kind_04 == 13 ? 0x10000080 : 0x7000;
++            ScreenTerrainCell* cell = ScriptCell(screen_terrain_grid, point);
++            cell->flags_48 |= 0x7000;
+             world_cursor_names->UpdateTile(point.x, point.y, 0);
+-            screen_terrain_grid->Step(point, direction, &point);
++            screen_terrain_grid->Step(point, data->direction_08, &point);
+         }
+         break;
+     }
+@@ -295,14 +325,22 @@ void WorldSubsystem20::Action::Update()
+         CurrentScreenTerrain()->AddArrivalRoutePoint(data->position_00, data->word_0c);
+         break;
+     }
++    case 21:
++    {
++        WorldActionEntryData* data = static_cast<WorldActionEntryData*>(data_08);
++        window_deactivation_state->AddScriptEntry(data->kind_08, data->first_00, data->second_04);
++        break;
++    }
+     case 18:
++    {
++        WorldActionEndpointData* data = static_cast<WorldActionEndpointData*>(data_08);
++        CurrentScreenTerrain()->SetArrivalPosition(data->position_00, data->heading_14, data->tile_0c);
++        break;
++    }
+     case 19:
+     {
+         WorldActionEndpointData* data = static_cast<WorldActionEndpointData*>(data_08);
+-        if (kind_04 == 18)
+-            CurrentScreenTerrain()->SetArrivalPosition(data->position_00, data->heading_14, data->tile_0c);
+-        else
+-            CurrentScreenTerrain()->SetDeparturePosition(data->position_00, data->heading_14, data->tile_0c);
++        CurrentScreenTerrain()->SetDeparturePosition(data->position_00, data->heading_14, data->tile_0c);
+         break;
+     }
+     case 20:
+@@ -316,19 +354,13 @@ void WorldSubsystem20::Action::Update()
+         record.day_5ac = data->day_04;
+         for (unsigned int i = 0; i < 20; ++i)
+         {
+-            std::strcpy(record.names_54[i], data->names_10[i]);
++            strcpy(record.names_54[i], data->names_10[i]);
+             record.counts_554[i] = data->counts_510[i];
+             record.random_04[i] = data->random_560[i];
+         }
+         window_deactivation_state->transport_24->Schedule(&record);
+         break;
+     }
+-    case 21:
+-    {
+-        WorldActionEntryData* data = static_cast<WorldActionEntryData*>(data_08);
+-        window_deactivation_state->AddScriptEntry(data->kind_08, data->first_00, data->second_04);
+-        break;
+-    }
+     case 22:
+     {
+         WorldEventRecord* data = static_cast<WorldEventRecord*>(data_08);
+@@ -358,6 +390,39 @@ void WorldSubsystem20::Action::Update()
+         screen_manager->RequestNamedScreen(data->name_00, data->text_04, 0, 1);
+         break;
+     }
++    case 2:
++    {
++        if (window_deactivation_state->loading_438)
++            break;
++        WorldActionStateData* data = static_cast<WorldActionStateData*>(data_08);
++        WorldSubsystem20* controller = window_deactivation_state->subsystem_20;
++        const char* name = data->name_00;
++        unsigned int index = -1;
++        unsigned int i = 0;
++        for (; i < controller->count_32c; ++i)
++        {
++            if (strcmp(controller->names_330[i], name) == 0)
++            {
++                index = i;
++                break;
++            }
++        }
++        // Retail checks the search cursor, leaving an unmatched index at -1.
++        if (i == static_cast<unsigned int>(-1))
++            StartupFatal("Invalid State in WorldScript");
++        ScreenModeCommand command;
++        command.words[0] = -2;
++        command.words[1] = -2;
++        command.words[2] = 3;
++        command.words[3] = 0;
++        command.words[4] = index;
++        float delay = data->delay_04;
++        if (delay < 0.0f || delay > 0.0f)
++            screen_mode_commands->QueueDelayed(&command, delay);
++        else
++            screen_mode_commands->QueueCommand(&command);
++        break;
++    }
+     case 26:
+         StartupFatal("WorldCommand::PerformCommands - An Undefiened command has been called");
+         break;
+diff --git a/src/startup_world_script_expression_update.cpp b/src/startup_world_script_expression_update.cpp
+index 6cc396f939b2cddc2911f18cbaf53da7144fc0f8..8fd0ebab569144bb3aec38764ecfc8963d6c357b 100644
+--- a/src/startup_world_script_expression_update.cpp
++++ b/src/startup_world_script_expression_update.cpp
+@@ -15,18 +15,18 @@ void WorldSubsystemScript::Expression::Update(VariableEntity* entity)
+ {
+     Expression* expression = this;
+     float switch_number;
+-    // Retail's boolean switch path passes this payload unset; the 0xe6/0xe7
+-    // operands only keep its upper bytes, which the comparisons mask off.
+-    std::uintptr_t switch_data = 0;
+-    do
++    // Retail's boolean switch path keeps this payload from an earlier numeric switch
++    // (unset before the first); the 0xe6/0xe7 operands mask it off in the comparison.
++    WorldScriptValue switch_value = { 0, 0 };
++    for (;;)
+     {
+         switch (expression->kind_04)
+         {
+         case 0:
+         {
+-            unsigned int state = *static_cast<unsigned int*>(expression->data_08);
+-            if (state != 0xb4)
+-                entity->Unknown34(state);
++            unsigned int* state = static_cast<unsigned int*>(expression->data_08);
++            if (*state != 0xb4)
++                entity->Unknown34(*state);
+             break;
+         }
+         case 1:
+@@ -66,56 +66,87 @@ void WorldSubsystemScript::Expression::Update(VariableEntity* entity)
+             WorldExpressionAnimationData* data = static_cast<WorldExpressionAnimationData*>(expression->data_08);
+             float delay;
+             if (data->next_animation_04)
+-                delay = entity->Unknown28(data->name_00, data->once_14, data->next_state_0c ? data->next_state_0c : 0, 0, data->next_animation_04);
+-            else if (data->next_state_0c)
+-                delay = entity->Unknown28(data->name_00, data->once_14, data->next_state_0c, 0, 0);
++            {
++                if (data->next_state_0c)
++                    delay = entity->Unknown28(data->name_00, data->once_14, data->next_state_0c, 0, data->next_animation_04);
++                else
++                    delay = entity->Unknown28(data->name_00, data->once_14, 0, 0, data->next_animation_04);
++                if (data->command_08 != 0x6c)
++                {
++                    ScreenModeCommand command;
++                    command.words[0] = entity->id_28;
++                    command.words[1] = entity->id_28;
++                    command.words[2] = data->command_08;
++                    command.words[3] = 0;
++                    command.words[4] = 0;
++                    command.words[5] = entity->state_3c;
++                    entity->Unknown24(command, delay);
++                }
++            }
+             else
+-                delay = entity->Unknown28(data->name_00, data->once_14, -1, data->release_15 ? 0 : 1, 0);
+-            if (data->command_08 != 0x6c)
+-            {
+-                ScreenModeCommand command;
+-                command.words[0] = entity->id_28;
+-                command.words[1] = entity->id_28;
+-                command.words[2] = data->command_08;
+-                command.words[3] = 0;
+-                command.words[4] = 0;
+-                command.words[5] = entity->state_3c;
+-                entity->Unknown24(command, delay);
++            {
++                if (data->next_state_0c)
++                    delay = entity->Unknown28(data->name_00, data->once_14, data->next_state_0c, 0, 0);
++                else if (data->release_15)
++                    delay = entity->Unknown28(data->name_00, data->once_14, -1, 0, 0);
++                else
++                    delay = entity->Unknown28(data->name_00, data->once_14, -1, 1, 0);
++                if (data->command_08 != 0x6c)
++                {
++                    ScreenModeCommand command;
++                    command.words[0] = entity->id_28;
++                    command.words[1] = entity->id_28;
++                    command.words[2] = data->command_08;
++                    command.words[3] = 0;
++                    command.words[4] = 0;
++                    command.words[5] = entity->state_3c;
++                    entity->Unknown24(command, delay);
++                }
+             }
+             break;
+         }
+         case 4:
+         {
+             WorldExpressionBranchData* data = static_cast<WorldExpressionBranchData*>(expression->data_08);
+-            Expression* branch = expression->Evaluate(entity, WorldScriptValue { data->left_08.kind, data->left_08.data }, WorldScriptValue { data->right_10.kind, data->right_10.data }, data->comparison_18) ? data->first_00 : data->second_04;
+-            if (branch)
+-                branch->Update(entity);
++            if (expression->Evaluate(entity, WorldScriptValue { data->left_08.kind, data->left_08.data }, WorldScriptValue { data->right_10.kind, data->right_10.data }, data->comparison_18))
++            {
++                if (data->first_00)
++                    data->first_00->Update(entity);
++            }
++            else if (data->second_04)
++                data->second_04->Update(entity);
+             break;
+         }
+         case 5:
+         {
+             WorldExpressionSwitchData* data = static_cast<WorldExpressionSwitchData*>(expression->data_08);
+             WorldExpressionSwitchData::Case* item = data->cases_00;
+-            if (data->value_04.kind == 0xe3 || data->value_04.kind == 0xe4)
++            if (data->value_04.kind == 0xe4 || data->value_04.kind == 0xe3)
+             {
+-                WorldScriptValue value = entity->Unknown2c(WorldScriptValue { data->value_04.kind, data->value_04.data });
+-                unsigned int kind;
+                 if (data->value_04.kind == 0xe4)
+-                    kind = static_cast<unsigned char>(value.data) ? 0xe6 : 0xe7;
++                {
++                    switch_value.kind = static_cast<unsigned char>(entity->Unknown2c(WorldScriptValue { data->value_04.kind, data->value_04.data }).data) ? 0xe6 : 0xe7;
++                }
+                 else
+                 {
+-                    kind = 0xe8;
+-                    switch_number = value.kind == 3 ? ExpressionFloat(value.data) : static_cast<float>(static_cast<unsigned int>(value.data));
+-                    switch_data = reinterpret_cast<std::uintptr_t>(&switch_number);
++                    switch_value.kind = 0xe8;
++                    WorldScriptValue value = entity->Unknown2c(WorldScriptValue { data->value_04.kind, data->value_04.data });
++                    if (value.kind == 3)
++                        switch_number = ExpressionFloat(value.data);
++                    else
++                        switch_number = static_cast<float>(static_cast<unsigned int>(value.data));
++                    switch_value.data = reinterpret_cast<std::uintptr_t>(&switch_number);
+                 }
+                 while (item)
+                 {
+-                    if (expression->Evaluate(entity, WorldScriptValue { item->value_00.kind, item->value_00.data }, WorldScriptValue { kind, switch_data }, 4))
++                    if (expression->Evaluate(entity, WorldScriptValue { item->value_00.kind, item->value_00.data }, switch_value, 4))
+                     {
+                         item->expression_08->Update(entity);
+                         break;
+                     }
+                     item = item->next_0c;
++                    if (!item)
++                        break;
+                 }
+             }
+             else
+@@ -129,52 +160,118 @@ void WorldSubsystemScript::Expression::Update(VariableEntity* entity)
+                         break;
+                     }
+                     item = item->next_0c;
++                    if (!item)
++                        break;
+                 }
+             }
+             break;
+         }
+         case 6:
++        {
++            WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(expression->data_08);
++            WorldScriptValue left = entity->Unknown2c(WorldScriptValue { data->left_00.kind, data->left_00.data });
++            WorldScriptValue right = entity->Unknown2c(WorldScriptValue { data->right_08.kind, data->right_08.data });
++            WorldScriptValue result;
++            if (left.kind == 2)
++            {
++                if (right.kind == 3)
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) + static_cast<unsigned int>(ConvertWorldScriptInteger(right)));
++                else
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) + static_cast<unsigned int>(right.data));
++                result.kind = 2;
++            }
++            else if (right.kind == 3)
++            {
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) + ExpressionFloat(right.data)));
++                result.kind = 3;
++            }
++            else
++            {
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) + static_cast<unsigned int>(right.data)));
++                result.kind = 3;
++            }
++            entity->Unknown30(WorldScriptValue { data->left_00.kind, data->left_00.data }, result);
++            break;
++        }
+         case 7:
++        {
++            WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(expression->data_08);
++            WorldScriptValue left = entity->Unknown2c(WorldScriptValue { data->left_00.kind, data->left_00.data });
++            WorldScriptValue right = entity->Unknown2c(WorldScriptValue { data->right_08.kind, data->right_08.data });
++            WorldScriptValue result;
++            if (left.kind == 2)
++            {
++                if (right.kind == 3)
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) - static_cast<unsigned int>(ConvertWorldScriptInteger(right)));
++                else
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) - static_cast<unsigned int>(right.data));
++                result.kind = 2;
++            }
++            else if (right.kind == 3)
++            {
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) - ExpressionFloat(right.data)));
++                result.kind = 3;
++            }
++            else
++            {
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) - static_cast<unsigned int>(right.data)));
++                result.kind = 3;
++            }
++            entity->Unknown30(WorldScriptValue { data->left_00.kind, data->left_00.data }, result);
++            break;
++        }
+         case 8:
+-        case 9:
+         {
+-            unsigned int operation = expression->kind_04;
+             WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(expression->data_08);
+             WorldScriptValue left = entity->Unknown2c(WorldScriptValue { data->left_00.kind, data->left_00.data });
+             WorldScriptValue right = entity->Unknown2c(WorldScriptValue { data->right_08.kind, data->right_08.data });
+-            unsigned int kind;
+-            unsigned int result;
++            WorldScriptValue result;
+             if (left.kind == 2)
+             {
+-                unsigned int a = static_cast<unsigned int>(left.data);
+-                unsigned int b = right.kind == 3 ? static_cast<unsigned int>(ConvertWorldScriptInteger(right)) : static_cast<unsigned int>(right.data);
+-                if (operation == 6)
+-                    result = a + b;
+-                else if (operation == 7)
+-                    result = a - b;
+-                else if (operation == 8)
+-                    result = a / b;
++                if (right.kind == 3)
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) / static_cast<unsigned int>(ConvertWorldScriptInteger(right)));
+                 else
+-                    result = a * b;
+-                kind = 2;
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) / static_cast<unsigned int>(right.data));
++                result.kind = 2;
++            }
++            else if (right.kind == 3)
++            {
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) / ExpressionFloat(right.data)));
++                result.kind = 3;
+             }
+             else
+             {
+-                long double a = ExpressionFloat(left.data);
+-                long double b = right.kind == 3 ? static_cast<long double>(ExpressionFloat(right.data)) : static_cast<long double>(static_cast<unsigned int>(right.data));
+-                float value;
+-                if (operation == 6)
+-                    value = static_cast<float>(a + b);
+-                else if (operation == 7)
+-                    value = static_cast<float>(a - b);
+-                else if (operation == 8)
+-                    value = static_cast<float>(a / b);
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) / static_cast<unsigned int>(right.data)));
++                result.kind = 3;
++            }
++            entity->Unknown30(WorldScriptValue { data->left_00.kind, data->left_00.data }, result);
++            break;
++        }
++        case 9:
++        {
++            WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(expression->data_08);
++            WorldScriptValue left = entity->Unknown2c(WorldScriptValue { data->left_00.kind, data->left_00.data });
++            WorldScriptValue right = entity->Unknown2c(WorldScriptValue { data->right_08.kind, data->right_08.data });
++            WorldScriptValue result;
++            if (left.kind == 2)
++            {
++                if (right.kind == 3)
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) * static_cast<unsigned int>(ConvertWorldScriptInteger(right)));
+                 else
+-                    value = static_cast<float>(a * b);
+-                result = std::bit_cast<unsigned int>(value);
+-                kind = 3;
++                    result.data = static_cast<unsigned int>(static_cast<unsigned int>(left.data) * static_cast<unsigned int>(right.data));
++                result.kind = 2;
++            }
++            else if (right.kind == 3)
++            {
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) * ExpressionFloat(right.data)));
++                result.kind = 3;
++            }
++            else
++            {
++                result.data = std::bit_cast<unsigned int>(static_cast<float>(static_cast<long double>(ExpressionFloat(left.data)) * static_cast<unsigned int>(right.data)));
++                result.kind = 3;
+             }
+-            entity->Unknown30(WorldScriptValue { data->left_00.kind, data->left_00.data }, WorldScriptValue { kind, result });
++            entity->Unknown30(WorldScriptValue { data->left_00.kind, data->left_00.data }, result);
+             break;
+         }
+         case 10:
+@@ -187,13 +284,17 @@ void WorldSubsystemScript::Expression::Update(VariableEntity* entity)
+         case 11:
+         {
+             WindowAudioVector position = { entity->position_30.x, entity->position_30.y, entity->position_30.z };
+-            window_audio_state->PlaySoundAtPosition(static_cast<WorldActionSoundData*>(expression->data_08)->name_00, &position, 1, -1);
++            window_audio_state->PlaySoundAtPosition(
++                static_cast<WorldActionSoundData*>(expression->data_08)->name_00, &position, 1, -1);
+             break;
+         }
+         case 26:
+             StartupFatal("CommandList::PerformCommands - An Undefined command has been called");
+             break;
+         }
+-        expression = expression->next_00;
+-    } while (expression);
++        Expression* next = expression->next_00;
++        if (!next)
++            return;
++        expression = next;
++    }
+ }
+diff --git a/src/tiff_image_conversions.cpp b/src/tiff_image_conversions.cpp
+index 1034af5497a4989ef50334652d30da0dba6dd2b8..37bc2dd3a6182d19a1c5344588d2b28808ecdf73 100644
+--- a/src/tiff_image_conversions.cpp
++++ b/src/tiff_image_conversions.cpp
+@@ -2,26 +2,23 @@
+ #include "tiff_read_context.h"
+ 
+ // FUNCTION: BEACHLIFE 0x004eb790
+-TgaImage* TiffConvertFourSamples(TgaImage* image)
++TgaImage* TiffConvertFourSamples(TgaImage* source)
+ {
+-    int width = image->width;
+-    unsigned char* source = image->pixels;
+-    int height = image->height;
+-    TgaImage* result = new TgaImage(image->width, image->height, 24, 0);
+-    unsigned char* destination = result->pixels;
+-    for (int row = 0; row < height; ++row)
++    int width = source->width;
++    unsigned char* pixels = source->pixels;
++    int height = source->height;
++    TgaImage* image = new TgaImage(source->width, source->height, 24, 0);
++    unsigned char* out = image->pixels;
++    for (int y = 0; y < height; ++y)
+     {
+-        unsigned char* pixel = source;
+-        for (int column = 0; column < width; ++column)
++        for (int x = 0; x < width; ++x)
+         {
+-            *destination++ = pixel[0];
+-            *destination++ = pixel[1];
+-            *destination++ = pixel[2];
+-            pixel += 4;
++            *out++ = pixels[(y * width + x) * 4];
++            *out++ = pixels[(y * width + x) * 4 + 1];
++            *out++ = pixels[(y * width + x) * 4 + 2];
+         }
+-        source += width * 4;
+     }
+-    return result;
++    return image;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x004eb840
