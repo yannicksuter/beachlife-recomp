@@ -1,0 +1,1150 @@
+diff --git a/src/startup_renderer_render_default.cpp b/src/startup_renderer_render_default.cpp
+index 9f69f0ee8bd4f2d6ad6fe77cd5890ff2b8facf9d..57146a762c11b69994a6701656d64dadf9198a3e 100644
+--- a/src/startup_renderer_render_default.cpp
++++ b/src/startup_renderer_render_default.cpp
+@@ -1,108 +1,68 @@
+ #include "startup_screen_renderer.h"
+-#include "runtime/renderer_word_surface.h"
+ #include "render_mask_setup.h"
+-#include <string.h>
+ 
+ // FUNCTION: BEACHLIFE 0x0040c740
+ void ScreenRequestRenderer::RenderDefault()
+ {
+     current_surface = 0;
+-    unsigned char* destination = reinterpret_cast<unsigned char*>(AccessPixels());
++    unsigned int* destination = reinterpret_cast<unsigned int*>(AccessPixels());
+     if (clip_mode_54 == 0)
+     {
+         if (!destination)
+             return;
+-
+-        unsigned int pitch_words = surface_storage[current_surface]->pitch >> 2;
+-        unsigned int rows = (height - word_60) >> 1;
+-        unsigned char* source = reinterpret_cast<unsigned char*>(pixels_1c);
++        unsigned int pitch = surface_storage[current_surface]->pitch >> 2;
++        unsigned short* source = pixels_1c;
+         unsigned int source_width = width;
+-        if (rows)
++        unsigned int rows = (height - word_60) >> 1;
++        for (unsigned int row = 0; row < rows; ++row)
+         {
+-            unsigned int columns = source_width >> 1;
+-            unsigned int source_stride = source_width << 2;
+-            unsigned int pair_stride = pitch_words << 3;
+-            unsigned int source_row = 0;
+-            unsigned int first_row = 0;
+-            unsigned int second_row = pitch_words << 2;
+-            do
++            unsigned int line = row * 2;
++            const unsigned short* input = source + row * source_width * 2;
++            unsigned int previous = *input;
++            input += 2;
++            for (unsigned int column = 0; column < source_width >> 1; ++column)
+             {
+-                unsigned short previous;
+-                memcpy(&previous, source + source_row, sizeof(previous));
+-                unsigned int offset = 0;
+-                unsigned int remaining = columns;
+-                while (remaining)
+-                {
+-                    unsigned int mask = render_half_mask;
+-                    unsigned short current;
+-                    memcpy(&current, source + source_row + offset, sizeof(current));
+-                    unsigned int packed = (static_cast<unsigned int>(previous) << 16)
+-                                        + ((static_cast<unsigned int>(current) >> 1) & (mask >> 1))
+-                                        + ((static_cast<unsigned int>(previous) >> 1) & (mask >> 1));
+-                    memcpy(destination + first_row + offset, &packed, sizeof(packed));
+-                    memcpy(destination + second_row + offset, &packed, sizeof(packed));
+-                    offset += 4;
+-                    memcpy(&previous, source + source_row + offset, sizeof(previous));
+-                    --remaining;
+-                }
+-                first_row += pair_stride;
+-                second_row += pair_stride;
+-                source_row += source_stride;
+-                --rows;
+-            } while (rows);
++                unsigned int current = input[column * 2 - 2];
++                unsigned int low = (((unsigned short)previous >> 1) & (render_half_mask >> 1));
++                unsigned int mid = ((current >> 1) & (render_half_mask >> 1));
++                destination[line * pitch + column] = (previous << 16) + mid + low;
++                destination[(line + 1) * pitch + column] = (previous << 16) + mid + low;
++                previous = input[column * 2];
++            }
+         }
++        UnlockPixels();
+     }
+     else
+     {
+         if (!destination)
+             return;
+-
+-        unsigned int pitch = (surface_storage[current_surface]->pitch >> 2) << 2;
+-        unsigned char* source = reinterpret_cast<unsigned char*>(pixels_1c);
+-        unsigned int source_offset = 0;
+-        unsigned int destination_row = 0;
+-        unsigned int row = 0;
+-        if (height - word_60)
++        unsigned int pitch = surface_storage[current_surface]->pitch >> 2;
++        unsigned int* input = reinterpret_cast<unsigned int*>(pixels_1c);
++        for (unsigned int y = 0; y < height - word_60; ++y)
+         {
+-            do
++            unsigned int* output = destination + y * pitch;
++            for (unsigned int count = width >> 1; count; count -= 16)
+             {
+-                unsigned int remaining = width >> 1;
+-                unsigned int destination_offset = destination_row;
+-                if (remaining)
+-                {
+-                    do
+-                    {
+-                        for (unsigned int pair = 0; pair < 16; ++pair)
+-                        {
+-                            unsigned int second;
+-                            unsigned int first;
+-                            memcpy(&second, source + source_offset + pair * 8 + 4, sizeof(second));
+-                            memcpy(&first, source + source_offset + pair * 8, sizeof(first));
+-                            unsigned int packed = (second << 16) + (first & 0xffff);
+-                            memcpy(destination + destination_offset + pair * 4, &packed, sizeof(packed));
+-                        }
+-                        source_offset += 128;
+-                        destination_offset += 64;
+-                        remaining -= 16;
+-                    } while (remaining);
+-                }
+-                destination_row += pitch;
+-                ++row;
+-            } while (row < height - word_60);
+-        }
+-    }
+-
+-    if (!software_mode)
+-    {
+-        if (surface_storage[current_surface]->native_surface)
+-        {
+-            surface_storage[current_surface]->native_surface->unlock();
+-        }
+-        else
+-        {
+-            DirectDrawSurface7Prefix* surface = surface_storage[current_surface]->surface;
+-            surface->vtable->Unlock(surface, 0);
++                output[0] = (input[1] << 16) + (input[0] & 0xffff);
++                output[1] = (input[3] << 16) + (input[2] & 0xffff);
++                output[2] = (input[5] << 16) + (input[4] & 0xffff);
++                output[3] = (input[7] << 16) + (input[6] & 0xffff);
++                output[4] = (input[9] << 16) + (input[8] & 0xffff);
++                output[5] = (input[11] << 16) + (input[10] & 0xffff);
++                output[6] = (input[13] << 16) + (input[12] & 0xffff);
++                output[7] = (input[15] << 16) + (input[14] & 0xffff);
++                output[8] = (input[17] << 16) + (input[16] & 0xffff);
++                output[9] = (input[19] << 16) + (input[18] & 0xffff);
++                output[10] = (input[21] << 16) + (input[20] & 0xffff);
++                output[11] = (input[23] << 16) + (input[22] & 0xffff);
++                output[12] = (input[25] << 16) + (input[24] & 0xffff);
++                output[13] = (input[27] << 16) + (input[26] & 0xffff);
++                output[14] = (input[29] << 16) + (input[28] & 0xffff);
++                output[15] = (input[31] << 16) + (input[30] & 0xffff);
++                input += 32;
++                output += 16;
++            }
+         }
++        UnlockPixels();
+     }
+-    pixels_locked = 0;
+ }
+diff --git a/src/startup_renderer_water_blit.cpp b/src/startup_renderer_water_blit.cpp
+index 13a7cc1a20ae93eb1eb67541e766299d9e428289..78bc3edf7157e2381909be662d05f96a6a450968 100644
+--- a/src/startup_renderer_water_blit.cpp
++++ b/src/startup_renderer_water_blit.cpp
+@@ -3,108 +3,160 @@
+ #include <cstdint>
+ #include <cstring>
+ 
+-static unsigned short WaterColour(unsigned int pixel, unsigned char wave, unsigned short previous)
+-{
+-    unsigned short colour = static_cast<unsigned short>(pixel);
+-    switch (wave)
+-    {
+-    case 0:
+-        return colour;
+-    case 1:
+-        return ((colour >> 1) & (render_half_mask >> 1))
+-             + ((colour >> 2) & (render_quarter_mask >> 2)) + render_quarter_bias;
+-    case 2:
+-        return ((colour >> 1) & (render_half_mask >> 1)) + render_half_bias;
+-    case 3:
+-        return ((colour >> 2) & (render_quarter_mask >> 2)) + render_sum_bias;
+-    case 4:
+-        return 0xffff;
+-    }
+-    return previous;
+-}
+-
++// Copies every second source entry of every second row to the half-size
++// destination. With a wave map, entries without the 0x10000 flag are recoloured
++// by their wave value (unchanged, half/quarter blends or white foam); flagged
++// entries are copied unchanged.
+ // FUNCTION: BEACHLIFE 0x00401350
+ void BlitWaterHalf(const unsigned char* source, int source_stride,
+     unsigned short* destination, unsigned int destination_stride,
+     int source_x, int source_y, int destination_x, int destination_y,
+     int width, int height, const unsigned char* waves)
+ {
+-    if (!waves && (!width || !height || !source))
+-        return;
+-    unsigned int source_offset = static_cast<unsigned int>(source_stride) * source_y + source_x;
+-    unsigned int destination_offset = (static_cast<unsigned int>(destination_y) >> 1) * destination_stride
+-                                    + (static_cast<unsigned int>(destination_x) >> 1);
+-    const unsigned int* input = reinterpret_cast<const unsigned int*>(source);
+-    unsigned int* output = reinterpret_cast<unsigned int*>(destination);
+-    unsigned short colour = static_cast<unsigned short>(destination_stride);
+-    for (unsigned int row = 0; row < (static_cast<unsigned int>(height) >> 1); ++row)
++    if (waves)
+     {
+-        for (unsigned int column = 0; column < static_cast<unsigned int>(width); column += 2)
++        unsigned int source_offset = source_stride * source_y + source_x;
++        unsigned int destination_offset = (static_cast<unsigned int>(destination_y) >> 1) * destination_stride
++                                        + (static_cast<unsigned int>(destination_x) >> 1);
++        // A wave value above 4 keeps the previous colour; the first one is
++        // retail's register value, the destination stride.
++        unsigned short colour = static_cast<unsigned short>(destination_stride);
++        for (unsigned int row = static_cast<unsigned int>(height) >> 1; row != 0; --row)
+         {
+-            unsigned int pixel = input[source_offset + column];
+-            if (waves && !(pixel & 0x10000))
++            unsigned int column = 0;
++            if (column < static_cast<unsigned int>(width))
+             {
+-                colour = WaterColour(pixel, waves[source_offset + column], colour);
+-                pixel = colour;
++                const unsigned int* input = reinterpret_cast<const unsigned int*>(source) + source_offset;
++                do
++                {
++                    if (!(*input & 0x10000))
++                    {
++                        unsigned short value = static_cast<unsigned short>(*input);
++                        switch (waves[source_offset + column])
++                        {
++                        case 0:
++                            colour = value;
++                            break;
++                        case 1:
++                            colour = ((value >> 2) & (render_quarter_mask >> 2)) + (render_quarter_bias + ((value >> 1) & (render_half_mask >> 1)));
++                            break;
++                        case 2:
++                            colour = ((value >> 1) & (render_half_mask >> 1)) + render_half_bias;
++                            break;
++                        case 3:
++                            colour = ((value >> 2) & (render_quarter_mask >> 2)) + render_sum_bias;
++                            break;
++                        case 4:
++                            colour = 0xffff;
++                            break;
++                        }
++                        reinterpret_cast<unsigned int*>(destination)[destination_offset + (column >> 1)] = colour;
++                    }
++                    else
++                    {
++                        reinterpret_cast<unsigned int*>(destination)[destination_offset + (column >> 1)] = *input;
++                    }
++                    input += 2;
++                    column += 2;
++                } while (column < static_cast<unsigned int>(width));
+             }
+-            output[destination_offset + (column >> 1)] = pixel;
++            source_offset += source_stride * 2;
++            destination_offset += destination_stride;
++        }
++    }
++    else if (width && height && source)
++    {
++        unsigned int rows = static_cast<unsigned int>(height) >> 1;
++        const unsigned int* input = reinterpret_cast<const unsigned int*>(source) + (source_stride * source_y + source_x);
++        unsigned int* output = reinterpret_cast<unsigned int*>(destination)
++                             + ((static_cast<unsigned int>(destination_y) >> 1) * destination_stride + (static_cast<unsigned int>(destination_x) >> 1));
++        if (rows)
++        {
++            unsigned int row = rows;
++            do
++            {
++                for (unsigned int column = 0; column < static_cast<unsigned int>(width); column += 2)
++                    output[column >> 1] = input[column];
++                output += destination_stride;
++                input += source_stride * 2;
++            } while (--row);
+         }
+-        source_offset += static_cast<unsigned int>(source_stride) * 2;
+-        destination_offset += destination_stride;
+     }
+ }
+ 
++// Copies the source rectangle to the destination at full size. With a wave
++// map, entries without the 0x10000 flag are recoloured by their wave value
++// (unchanged, half/quarter blends or white foam) and flagged entries are
++// copied unchanged; without one, the rows are copied bottom-up (retail uses
++// MMX moves).
+ // FUNCTION: BEACHLIFE 0x00401550
+-void BlitWaterFull(const unsigned char* source, int source_stride,
+-    unsigned short* destination, unsigned int destination_stride,
+-    int source_x, int source_y, int destination_x, int destination_y,
+-    int width, int height, const unsigned char* waves)
++void BlitWaterFull(const unsigned char* source, unsigned short source_stride, unsigned short* destination,
++    unsigned int destination_stride, unsigned short source_x, unsigned short source_y, int destination_x,
++    int destination_y, unsigned short width, unsigned short height, const unsigned char* waves)
+ {
+-    unsigned int stride = static_cast<unsigned short>(source_stride);
+-    unsigned int columns = static_cast<unsigned short>(width);
+-    unsigned int rows = static_cast<unsigned short>(height);
+-    if (!waves && (!columns || !rows || !source))
+-        return;
+-    unsigned int source_offset = stride * static_cast<unsigned short>(source_y) + static_cast<unsigned short>(source_x);
+-    unsigned int destination_offset = destination_stride * destination_y + destination_x;
+-    const unsigned int* input = reinterpret_cast<const unsigned int*>(source);
+-    unsigned int* output = reinterpret_cast<unsigned int*>(destination);
+     if (waves)
+     {
++        int stride = source_stride;
++
++        int source_offset = source_y * stride + source_x;
++        int destination_offset = destination_stride * destination_y + destination_x;
++        // A wave value above 4 keeps the previous colour; the first one is
++        // retail's register value, the low word of the wave address.
+         unsigned short colour = static_cast<unsigned short>(reinterpret_cast<std::uintptr_t>(waves + source_offset));
+-        for (unsigned int row = 0; row < rows; ++row)
++        for (int y = 0; y < height; y++)
+         {
+-            for (unsigned int column = 0; column < columns; ++column)
++            const unsigned char* wave = waves + source_offset + y * source_stride;
++            int line = source_offset + y * stride;
++            int x = 0;
++            if (x < width)
+             {
+-                unsigned int pixel = input[source_offset + column];
+-                if (!(pixel & 0x10000))
++                unsigned int* output = reinterpret_cast<unsigned int*>(destination) + destination_offset + y * destination_stride;
++                do
+                 {
+-                    colour = WaterColour(pixel, waves[source_offset + column], colour);
+-                    pixel = (pixel & 0xffff0000) + colour;
+-                }
+-                output[destination_offset + column] = pixel;
++                    unsigned int pixel = reinterpret_cast<const unsigned int*>(source)[line + x];
++                    if (!(pixel & 0x10000))
++                    {
++                        unsigned short value = static_cast<unsigned short>(reinterpret_cast<const unsigned int*>(source)[line + x]);
++                        switch (wave[x])
++                        {
++                        case 0:
++                            colour = value;
++                            break;
++                        case 1:
++                            colour = ((value >> 2) & (render_quarter_mask >> 2)) + (render_quarter_bias + ((value >> 1) & (render_half_mask >> 1)));
++                            break;
++                        case 2:
++                            colour = ((value >> 1) & (render_half_mask >> 1)) + render_half_bias;
++                            break;
++                        case 3:
++                            colour = ((value >> 2) & (render_quarter_mask >> 2)) + render_sum_bias;
++                            break;
++                        case 4:
++                            colour = 0xffff;
++                            break;
++                        }
++                        *output = (pixel & 0xffff0000) + colour;
++                    }
++                    else
++                    {
++                        *output = pixel;
++                    }
++                    x++;
++                    output++;
++                } while (x < width);
+             }
+-            source_offset += stride;
+-            destination_offset += destination_stride;
+         }
+     }
+-    else
++    else if (width && height && source)
+     {
+-        source_offset += (rows - 1) * stride;
+-        destination_offset += (rows - 1) * destination_stride;
+-        for (unsigned int row = 0; row < rows; ++row)
++        const unsigned int* from = reinterpret_cast<const unsigned int*>(source) + ((source_y + height - 1) * source_stride + source_x);
++        unsigned int* to = reinterpret_cast<unsigned int*>(destination) + ((height + destination_y - 1) * destination_stride + destination_x);
++        unsigned int bytes = width * 4;
++        for (int y = height; y; y--)
+         {
+-            unsigned int column = 0;
+-            for (; column + 1 < columns; column += 2)
+-            {
+-                std::uint64_t pair;
+-                std::memcpy(&pair, input + source_offset + column, sizeof(pair));
+-                std::memcpy(output + destination_offset + column, &pair, sizeof(pair));
+-            }
+-            if (column < columns)
+-                output[destination_offset + column] = input[source_offset + column];
+-            source_offset -= stride;
+-            destination_offset -= destination_stride;
++            std::memcpy(to, from, bytes);
++            to -= destination_stride;
++            from -= source_stride;
+         }
+     }
+ }
+diff --git a/src/startup_renderer_water_blit.h b/src/startup_renderer_water_blit.h
+index a529b0f6ccb7a5c082c6ece9c24a7835b847542d..28a396e417cdbec969d4bf90049aaedaa0744c45 100644
+--- a/src/startup_renderer_water_blit.h
++++ b/src/startup_renderer_water_blit.h
+@@ -7,9 +7,11 @@ void BlitWaterHalf(const unsigned char* source, int source_stride,
+     unsigned short* destination, unsigned int destination_stride,
+     int source_x, int source_y, int destination_x, int destination_y,
+     int width, int height, const unsigned char* waves);
+-void BlitWaterFull(const unsigned char* source, int source_stride,
++// The full-size blit zero-extends its source stride, source position and
++// size parameters (and 0xffff); the destination stride and position stay 32-bit.
++void BlitWaterFull(const unsigned char* source, unsigned short source_stride,
+     unsigned short* destination, unsigned int destination_stride,
+-    int source_x, int source_y, int destination_x, int destination_y,
+-    int width, int height, const unsigned char* waves);
++    unsigned short source_x, unsigned short source_y, int destination_x, int destination_y,
++    unsigned short width, unsigned short height, const unsigned char* waves);
+ 
+ #endif
+diff --git a/src/startup_resource_raster5_mode2.cpp b/src/startup_resource_raster5_mode2.cpp
+index cda5a1158814c155483f48f53753169ce00432ee..0f1fc4fb35e60029cf07cd0577e9d448bbda7318 100644
+--- a/src/startup_resource_raster5_mode2.cpp
++++ b/src/startup_resource_raster5_mode2.cpp
+@@ -1,148 +1,158 @@
+ #include "startup_resource_rasters.h"
+ #include "render_mask_setup.h"
+-#include <string.h>
++#include <stdlib.h>
+ 
++// Half-resolution shadow for the mode-2 surface: the packet sprite of
++// ResourceRasterFlagged drawn at half size. Sprite row j lands on surface row
++// j / 2 and only odd sprite rows draw; a positive packet of n pixels covers
++// (n + 1) / 2 surface pixels, any other packet skips -n sprite pixels. Each
++// covered pixel whose depth is not above the row depth becomes half its colour
++// (render_half_mask) with the row depth in the high word. palette is unused.
+ // FUNCTION: BEACHLIFE 0x00408420
+-void ResourceRaster5Mode2(unsigned short* destination, const unsigned char* source,
+-    const unsigned short* palette, unsigned int stride, int x, int y,
+-    int width, int height, int left, int top, int right, int bottom, unsigned int flags)
++void ResourceRaster5Mode2(unsigned short* destination, const unsigned char* source, const unsigned short* palette,
++    unsigned int stride, int x, int y, int width, int height, int left, int top, int right, int bottom,
++    unsigned int flags)
+ {
+-    (void)palette;
+-    unsigned char* base = reinterpret_cast<unsigned char*>(destination) + ((y / 2) * static_cast<int>(stride) + x / 2) * 4;
+-    unsigned int depth = ((flags & 0xffffu) - static_cast<unsigned int>(height) * 16u) << 16;
++    unsigned int* row = reinterpret_cast<unsigned int*>(destination) + (y / 2 * static_cast<int>(stride) + x / 2);
++    unsigned int depth = (height * 0xfff0 + (flags & 0xffff)) << 16;
++    signed char packet;
++    unsigned int count;
++    int column;
++    unsigned int* output;
++    unsigned char odd;
++    int j;
+ 
++    // Nothing is clipped.
+     if (left <= 0 && top <= 0 && right >= width && bottom >= height)
+     {
+-        for (int row = 0; row < height; ++row)
++        for (j = 0; j < height; j++)
+         {
+-            unsigned char* output = base + ((row / 2) * static_cast<int>(stride)) * 4;
+-            depth += 0x100000u;
+-            int column = 0;
++            odd = j & 1;
++            output = row + j / 2 * stride;
++            depth += 0x100000;
++            column = 0;
+             while (column < width)
+             {
+-                signed char packet = static_cast<signed char>(*source++);
++                packet = *source++;
+                 if (packet > 0)
+                 {
+-                    int count = (packet + 1) / 2;
++                    count = (unsigned int)(packet + 1) >> 1;
+                     column += count * 2;
+-                    packet = static_cast<signed char>(packet - count * 2);
++                    packet -= ((unsigned int)(packet + 1) >> 1) * 2;
+                     do
+                     {
+-                        if ((row & 1) != 0)
++                        if (odd)
+                         {
+-                            unsigned int pixel;
+-                            memcpy(&pixel, output, sizeof(pixel));
+-                            if ((pixel & 0xffff0000u) <= depth)
+-                            {
+-                                pixel = ((pixel >> 1) & (static_cast<unsigned int>(render_half_mask) >> 1)) + depth;
+-                                memcpy(output, &pixel, sizeof(pixel));
+-                            }
+-                            output += 4;
++                            unsigned int pixel = *output;
++                            if ((pixel & 0xffff0000) <= depth)
++                                *output = ((pixel >> 1) & (render_half_mask >> 1)) + depth;
++                            output++;
+                         }
+                     } while (--count != 0);
+                 }
+-                if ((row & 1) != 0)
+-                    output -= (static_cast<int>(packet) / 2) * 4;
++                if (odd)
++                    output -= packet / 2;
+                 column -= packet;
+             }
+         }
+         return;
+     }
+ 
+-    if (top > 0)
++    // Left edge clipped.
++    if (left > 0)
+     {
+-        depth += static_cast<unsigned int>(top) << 20;
+-        for (int rows = top; rows > 0; --rows)
++        for (int skip = top; skip > 0; skip--)
+         {
+-            int column = 0;
++            depth += 0x100000;
++            column = 0;
+             while (column < width)
+             {
+-                int packet = static_cast<signed char>(*source++);
+-                column += packet < 0 ? -packet : packet;
++                packet = *source++;
++                column += abs(packet);
+             }
+         }
+-    }
+ 
+-    int rows = bottom - top;
+-    if (left > 0)
+-    {
+-        for (int row = 0; row < rows; ++row)
++        for (j = 0; j < bottom - top; j++)
+         {
+-            unsigned char* output = base + ((row / 2) * static_cast<int>(stride)) * 4;
+-            depth += 0x100000u;
+             int remaining_left = left;
+-            int column = 0;
++            odd = j & 1;
++            output = row + j / 2 * stride;
++            depth += 0x100000;
++            column = 0;
+             while (column < width)
+             {
+-                signed char packet = static_cast<signed char>(*source++);
++                packet = *source++;
+                 if (packet > 0)
+                 {
+-                    int count = (packet + 1) / 2;
+-                    packet = static_cast<signed char>(packet - count * 2);
++                    count = (unsigned int)(packet + 1) >> 1;
++                    packet -= ((unsigned int)(packet + 1) >> 1) * 2;
+                     do
+                     {
+                         if (remaining_left > 0)
+-                        {
+                             remaining_left -= 2;
+-                        }
+-                        else if (column < right && (row & 1) != 0)
++                        else if (column < right && odd)
+                         {
+-                            unsigned int pixel;
+-                            memcpy(&pixel, output, sizeof(pixel));
+-                            if ((pixel & 0xffff0000u) <= depth)
+-                            {
+-                                pixel = ((pixel >> 1) & (static_cast<unsigned int>(render_half_mask) >> 1)) + depth;
+-                                memcpy(output, &pixel, sizeof(pixel));
+-                            }
+-                            output += 4;
++                            unsigned int pixel = *output;
++                            if ((pixel & 0xffff0000) <= depth)
++                                *output = ((pixel >> 1) & (render_half_mask >> 1)) + depth;
++                            output++;
+                         }
+                         column += 2;
+                     } while (--count != 0);
+                 }
+-                packet = static_cast<signed char>(-packet);
++                packet = -packet;
+                 while (remaining_left > 0 && packet != 0)
+                 {
+-                    --remaining_left;
+-                    ++column;
+-                    packet = static_cast<signed char>(packet - 1);
++                    remaining_left--;
++                    column++;
++                    packet--;
+                 }
+-                output += (static_cast<int>(packet) / 2) * 4;
++                output += packet / 2;
+                 column += packet;
+             }
+         }
+         return;
+     }
+ 
+-    for (int row = 0; row < rows; ++row)
++    // Top, right or bottom edge clipped.
++    for (int skip = top; skip > 0; skip--)
++    {
++        depth += 0x100000;
++        column = 0;
++        while (column < width)
++        {
++            packet = *source++;
++            column += abs(packet);
++        }
++    }
++
++    for (j = 0; j < bottom - top; j++)
+     {
+-        unsigned char* output = base + ((row / 2) * static_cast<int>(stride)) * 4;
+-        depth += 0x100000u;
+-        int column = 0;
++        odd = j & 1;
++        output = row + j / 2 * stride;
++        depth += 0x100000;
++        column = 0;
+         while (column < width)
+         {
+-            signed char packet = static_cast<signed char>(*source++);
++            packet = *source++;
+             if (packet > 0)
+             {
+-                int count = (packet + 1) / 2;
+-                packet = static_cast<signed char>(packet - count * 2);
++                count = (unsigned int)(packet + 1) >> 1;
++                packet -= ((unsigned int)(packet + 1) >> 1) * 2;
+                 do
+                 {
+-                    if (column < right && (row & 1) != 0)
++                    if (column < right && odd)
+                     {
+-                        unsigned int pixel;
+-                        memcpy(&pixel, output, sizeof(pixel));
+-                        if ((pixel & 0xffff0000u) <= depth)
+-                        {
+-                            pixel = ((pixel >> 1) & (static_cast<unsigned int>(render_half_mask) >> 1)) + depth;
+-                            memcpy(output, &pixel, sizeof(pixel));
+-                        }
+-                        output += 4;
++                        unsigned int pixel = *output;
++                        if ((pixel & 0xffff0000) <= depth)
++                            *output = ((pixel >> 1) & (render_half_mask >> 1)) + depth;
++                        output++;
+                     }
+                     column += 2;
+                 } while (--count != 0);
+             }
+             if (column < right)
+-                output -= (static_cast<int>(packet) / 2) * 4;
++                output -= packet / 2;
+             column -= packet;
+         }
+     }
+diff --git a/src/startup_resource_raster_405b20.cpp b/src/startup_resource_raster_405b20.cpp
+index 909839e560fc3ede957995b91498c73d4264298a..3730cd971bfe9e269ef9a1f45dd818d0d81fa3e2 100644
+--- a/src/startup_resource_raster_405b20.cpp
++++ b/src/startup_resource_raster_405b20.cpp
+@@ -1,215 +1,191 @@
+ #include "startup_resource_rasters.h"
+ #include "render_mask_setup.h"
+-#include <string.h>
+ 
++// The depth-tested 16-bit blend of a sprite pixel over the old one, returned
++// with the depth in the high word: the source byte's top two bits select
++// opaque (0x00, the new depth), or three quarters (0x40), half (0x80) or one
++// quarter (0xc0) colour over the destination, which keep the old depth; the
++// 0x100 case can never be selected, retail still tests it.
++static inline unsigned int BlendDepthPixel(unsigned char mode, int value, const unsigned int* output, const unsigned short* palette, unsigned int old, unsigned int depth)
++{
++    unsigned int result;
++    unsigned short pixel = *output;
++    unsigned short color = palette[value - mode];
++    switch (mode)
++    {
++    case 0x00:
++        result = color + depth;
++        break;
++    case 0x40:
++        result = old + (unsigned short)(((color >> 2) & (render_quarter_mask >> 2)) + ((color >> 1) & (render_half_mask >> 1))) + ((pixel >> 2) & (render_quarter_mask >> 2));
++        break;
++    case 0x80:
++        result = old + ((color >> 1) & (render_half_mask >> 1)) + ((pixel >> 1) & (render_half_mask >> 1));
++        break;
++    case 0xc0:
++        result = old + (unsigned short)(((pixel >> 2) & (render_quarter_mask >> 2)) + ((pixel >> 1) & (render_half_mask >> 1))) + ((color >> 2) & (render_quarter_mask >> 2));
++        break;
++    case 0x100:
++        result = old + pixel;
++        break;
++    }
++    return result;
++}
++
++// Depth-tested blended raster at half size: the RLE sprite is decoded in full,
++// but only the odd columns of its even rows are drawn, one pixel per 2x2 block
++// of the four-byte depth surface (the position is halved as well). The depth
++// moves as in the full-size rasters.
+ // FUNCTION: BEACHLIFE 0x00405b20
+-void ResourceRasterAt00405b20(unsigned short* destination, const unsigned char* source,
+-    const unsigned short* palette, unsigned int stride, int x, int y,
+-    int width, int height, int left, int top, int right, int bottom,
++void ResourceRasterAt00405b20(unsigned short* destination, const unsigned char* source, const unsigned short* palette,
++    unsigned int stride, int x, int y, int width, int height, int left, int top, int right, int bottom,
+     unsigned int flags, int frame_word)
+ {
+-    if ((y & 1) != 0)
+-        flags += 8u;
+-    unsigned char* first_row = reinterpret_cast<unsigned char*>(destination)
+-                             + ((y / 2) * static_cast<int>(stride) + x / 2) * 4;
+-    unsigned int frame = static_cast<unsigned int>(frame_word);
+-    unsigned int depth = ((flags & 0xffffu) - frame * 8u) << 16;
++    int row;
++    int column = 0;
++    unsigned char mode;
++    signed char packet;
++    bool toggle;
++    unsigned int old;
++    unsigned int* output;
++    if (y & 1)
++        flags += 8;
++    unsigned int* base = reinterpret_cast<unsigned int*>(destination) + (y / 2 * static_cast<int>(stride) + x / 2);
++    unsigned int depth = ((unsigned short)flags + frame_word * 0xfff8) << 16;
+ 
++    // Nothing is clipped.
+     if (left <= 0 && top <= 0 && right >= width && bottom >= height)
+     {
+-        for (int row = 0; row < height; ++row)
++        for (row = 0; row < height; row++)
+         {
+-            if ((frame++ & 0x80000000u) != 0)
+-                depth -= 0x80000u;
++            if (frame_word++ < 0)
++                depth -= 0x80000;
++            else
++                depth += 0x100000;
++            bool even;
++            if (row & 1)
++                even = false;
+             else
+-                depth += 0x100000u;
+-            unsigned char* output = first_row + (row / 2) * static_cast<int>(stride) * 4;
+-            bool sampled_row = (row & 1) == 0;
+-            int column = 0;
++                even = true;
++            output = base + row / 2 * stride;
++            column = 0;
+             while (column < width)
+             {
+-                int packet = static_cast<signed char>(*source++);
+-                if (packet > 0)
++                packet = *source++;
++                if (packet >= 0)
+                 {
+-                    int count = packet;
+-                    do
++                    while (packet--)
+                     {
+-                        if ((column & 1) != 0 && sampled_row)
++                        if ((column & 1) && even)
+                         {
+-                            unsigned int stored;
+-                            memcpy(&stored, output, sizeof(stored));
+-                            unsigned int stored_depth = stored & 0xffff0000u;
+-                            if (stored_depth <= depth)
++                            old = *output & 0xffff0000;
++                            if (old <= depth)
+                             {
+-                                unsigned int payload = *source;
+-                                unsigned int mode = payload & 0xc0u;
+-                                unsigned short previous;
+-                                memcpy(&previous, output, sizeof(previous));
+-                                unsigned int colour = palette[payload - mode];
+-                                unsigned int pixel = (frame != 0 && (frame & 0x80000000u) == 0
+-                                                             ? stored_depth
+-                                                             : depth)
+-                                                   + colour;
+-                                switch (mode)
+-                                {
+-                                case 0x40:
+-                                {
+-                                    unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                    unsigned int quarter = static_cast<unsigned int>(render_quarter_mask) >> 2;
+-                                    pixel = stored_depth
+-                                          + ((((colour >> 1) & half) + ((colour >> 2) & quarter)) & 0xffffu)
+-                                          + ((previous >> 2) & quarter);
+-                                    break;
+-                                }
+-                                case 0x80:
+-                                {
+-                                    unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                    pixel = stored_depth + ((colour >> 1) & half) + ((previous >> 1) & half);
+-                                    break;
+-                                }
+-                                case 0xc0:
+-                                {
+-                                    unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                    unsigned int quarter = static_cast<unsigned int>(render_quarter_mask) >> 2;
+-                                    pixel = stored_depth
+-                                          + ((((previous >> 1) & half) + ((previous >> 2) & quarter)) & 0xffffu)
+-                                          + ((colour >> 2) & quarter);
+-                                    break;
+-                                }
+-                                }
+-                                memcpy(output, &pixel, sizeof(pixel));
++                                mode = *source & 0xc0;
++                                if (frame_word > 0)
++                                    *output = BlendDepthPixel(mode, *source, output, palette, old, old);
++                                else
++                                    *output = BlendDepthPixel(mode, *source, output, palette, old, depth);
+                             }
+-                            output += 4;
++                            output++;
+                         }
+-                        ++source;
+-                        ++column;
+-                    } while (--count != 0);
++                        source++;
++                        column++;
++                    }
+                 }
+-                else if (packet < 0)
++                else
+                 {
+-                    int count = -packet;
+-                    do
++                    packet = -packet;
++                    while (packet--)
+                     {
+-                        if ((column & 1) != 0 && sampled_row)
+-                            output += 4;
+-                        ++column;
+-                    } while (--count != 0);
++                        if ((column & 1) && even)
++                            output++;
++                        column++;
++                    }
+                 }
+             }
+         }
+         return;
+     }
+ 
+-    for (int rows = top; rows > 0; --rows)
++    // Left edge clipped.
++    if (left > 0)
+     {
+-        if ((frame++ & 0x80000000u) != 0)
+-            depth -= 0x80000u;
+-        else
+-            depth += 0x100000u;
+-        int column = 0;
+-        while (column < width)
++        for (int skip = top; skip > 0; skip--)
+         {
+-            int packet = static_cast<signed char>(*source++);
+-            if (packet >= 0)
++            column = 0;
++            if (frame_word++ < 0)
++                depth -= 0x80000;
++            else
++                depth += 0x100000;
++            while (column < width)
+             {
+-                column += packet;
+-                source += packet;
++                packet = *source++;
++                if (packet >= 0)
++                {
++                    column += packet;
++                    source += packet;
++                }
++                else
++                {
++                    column -= packet;
++                }
+             }
+-            else
+-                column -= packet;
+         }
+-    }
+-    int rows = bottom - top;
+-    if (left > 0)
+-    {
+-        for (int row = 0; row < rows; ++row)
++
++        for (row = 0; row < bottom - top; row++)
+         {
+-            bool sampled_row = (row & 1) != 0;
+-            unsigned char* output = first_row + (row / 2) * static_cast<int>(stride) * 4;
+-            if ((frame++ & 0x80000000u) != 0)
+-                depth -= 0x80000u;
+-            else
+-                depth += 0x100000u;
++            bool odd = row % 2 != 0;
++            output = base + row / 2 * stride;
+             int remaining_left = left;
+-            int column = 0;
++            column = 0;
++            if (frame_word++ < 0)
++                depth -= 0x80000;
++            else
++                depth += 0x100000;
+             while (column < width)
+             {
+-                signed char packet = static_cast<signed char>(*source++);
+-                unsigned char phase = static_cast<unsigned char>(column & 1);
+-                if (packet > 0)
++                toggle = column & 1;
++                packet = *source++;
++                if (packet >= 0)
+                 {
+-                    int count = packet;
+-                    column += count;
+-                    do
++                    while (packet--)
+                     {
+                         if (remaining_left != 0)
+-                            --remaining_left;
+-                        else if (phase != 0)
++                            remaining_left--;
++                        else
+                         {
+-                            if (sampled_row)
++                            if (toggle && odd)
+                             {
+-                                unsigned int stored;
+-                                memcpy(&stored, output, sizeof(stored));
+-                                unsigned int stored_depth = stored & 0xffff0000u;
+-                                if (stored_depth <= depth)
++                                old = *output & 0xffff0000;
++                                if (old <= depth)
+                                 {
+-                                    unsigned int payload = *source;
+-                                    unsigned int mode = payload & 0xc0u;
+-                                    unsigned short previous;
+-                                    memcpy(&previous, output, sizeof(previous));
+-                                    unsigned int colour = palette[payload - mode];
+-                                    unsigned int pixel = (frame != 0 && (frame & 0x80000000u) == 0
+-                                                                 ? stored_depth
+-                                                                 : depth)
+-                                                       + colour;
+-                                    switch (mode)
+-                                    {
+-                                    case 0x40:
+-                                    {
+-                                        unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                        unsigned int quarter = static_cast<unsigned int>(render_quarter_mask) >> 2;
+-                                        pixel = stored_depth
+-                                              + ((((colour >> 1) & half) + ((colour >> 2) & quarter)) & 0xffffu)
+-                                              + ((previous >> 2) & quarter);
+-                                        break;
+-                                    }
+-                                    case 0x80:
+-                                    {
+-                                        unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                        pixel = stored_depth + ((colour >> 1) & half) + ((previous >> 1) & half);
+-                                        break;
+-                                    }
+-                                    case 0xc0:
+-                                    {
+-                                        unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                        unsigned int quarter = static_cast<unsigned int>(render_quarter_mask) >> 2;
+-                                        pixel = stored_depth
+-                                              + ((((previous >> 1) & half) + ((previous >> 2) & quarter)) & 0xffffu)
+-                                              + ((colour >> 2) & quarter);
+-                                        break;
+-                                    }
+-                                    }
+-                                    memcpy(output, &pixel, sizeof(pixel));
++                                    mode = *source & 0xc0;
++                                    if (frame_word > 0)
++                                        *output = BlendDepthPixel(mode, *source, output, palette, old, old);
++                                    else
++                                        *output = BlendDepthPixel(mode, *source, output, palette, old, depth);
+                                 }
+-                                phase = 0;
+-                                output += 4;
++                                toggle = false;
++                                output++;
+                             }
++                            else if (odd)
++                                toggle = true;
+                         }
+-                        else if (sampled_row)
+-                            phase = 1;
+-                        ++source;
+-                    } while (--count != 0);
++                        source++;
++                        column++;
++                    }
+                 }
+-                else if (packet < 0)
++                else
+                 {
+-                    packet = static_cast<signed char>(-packet);
++                    packet = -packet;
+                     while (remaining_left != 0 && packet != 0)
+                     {
+-                        --remaining_left;
+-                        ++column;
+-                        packet = static_cast<signed char>(packet - 1);
++                        remaining_left--;
++                        column++;
++                        packet--;
+                     }
+-                    output += (static_cast<int>(packet) / 2) * 4;
++                    output += packet / 2;
+                     column += packet;
+                 }
+             }
+@@ -217,88 +193,73 @@ void ResourceRasterAt00405b20(unsigned short* destination, const unsigned char*
+         return;
+     }
+ 
+-    for (int row = 0; row < rows; ++row)
++    // Top, right or bottom edge clipped.
++    for (int skip = top; skip > 0; skip--)
+     {
+-        bool sampled_row = (row & 1) != 0;
+-        unsigned char* output = first_row + (row / 2) * static_cast<int>(stride) * 4;
+-        if ((frame++ & 0x80000000u) != 0)
+-            depth -= 0x80000u;
++        column = 0;
++        if (frame_word++ < 0)
++            depth -= 0x80000;
+         else
+-            depth += 0x100000u;
+-        int column = 0;
++            depth += 0x100000;
+         while (column < width)
+         {
+-            int packet = static_cast<signed char>(*source++);
+-            unsigned char phase = static_cast<unsigned char>(column & 1);
+-            if (packet > 0)
++            packet = *source++;
++            if (packet >= 0)
+             {
+-                int count = packet;
+-                do
++                column += packet;
++                source += packet;
++            }
++            else
++            {
++                column -= packet;
++            }
++        }
++    }
++
++    for (row = 0; row < bottom - top; row++)
++    {
++        bool odd = row % 2 != 0;
++        output = base + row / 2 * stride;
++        column = 0;
++        if (frame_word++ < 0)
++            depth -= 0x80000;
++        else
++            depth += 0x100000;
++        while (column < width)
++        {
++            toggle = column & 1;
++            packet = *source++;
++            if (packet >= 0)
++            {
++                while (packet--)
+                 {
+                     if (column < right)
+                     {
+-                        if (phase != 0)
++                        if (toggle && odd)
+                         {
+-                            if (sampled_row)
++                            old = *output & 0xffff0000;
++                            if (old <= depth)
+                             {
+-                                unsigned int stored;
+-                                memcpy(&stored, output, sizeof(stored));
+-                                unsigned int stored_depth = stored & 0xffff0000u;
+-                                if (stored_depth <= depth)
+-                                {
+-                                    unsigned int payload = *source;
+-                                    unsigned int mode = payload & 0xc0u;
+-                                    unsigned short previous;
+-                                    memcpy(&previous, output, sizeof(previous));
+-                                    unsigned int colour = palette[payload - mode];
+-                                    unsigned int pixel = (frame != 0 && (frame & 0x80000000u) == 0
+-                                                                 ? stored_depth
+-                                                                 : depth)
+-                                                       + colour;
+-                                    switch (mode)
+-                                    {
+-                                    case 0x40:
+-                                    {
+-                                        unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                        unsigned int quarter = static_cast<unsigned int>(render_quarter_mask) >> 2;
+-                                        pixel = stored_depth
+-                                              + ((((colour >> 1) & half) + ((colour >> 2) & quarter)) & 0xffffu)
+-                                              + ((previous >> 2) & quarter);
+-                                        break;
+-                                    }
+-                                    case 0x80:
+-                                    {
+-                                        unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                        pixel = stored_depth + ((colour >> 1) & half) + ((previous >> 1) & half);
+-                                        break;
+-                                    }
+-                                    case 0xc0:
+-                                    {
+-                                        unsigned int half = static_cast<unsigned int>(render_half_mask) >> 1;
+-                                        unsigned int quarter = static_cast<unsigned int>(render_quarter_mask) >> 2;
+-                                        pixel = stored_depth
+-                                              + ((((previous >> 1) & half) + ((previous >> 2) & quarter)) & 0xffffu)
+-                                              + ((colour >> 2) & quarter);
+-                                        break;
+-                                    }
+-                                    }
+-                                    memcpy(output, &pixel, sizeof(pixel));
+-                                }
+-                                phase = 0;
+-                                output += 4;
++                                mode = *source & 0xc0;
++                                if (frame_word > 0)
++                                    *output = BlendDepthPixel(mode, *source, output, palette, old, old);
++                                else
++                                    *output = BlendDepthPixel(mode, *source, output, palette, old, depth);
+                             }
++                            toggle = false;
++                            output++;
+                         }
+-                        else if (sampled_row)
+-                            phase = 1;
++                        else if (odd)
++                            toggle = true;
+                     }
+-                    ++source;
+-                    ++column;
+-                } while (--count != 0);
++                    source++;
++                    column++;
++                }
+             }
+-            else if (packet < 0)
++            else
+             {
+                 if (column < right)
+-                    output -= (packet / 2) * 4;
++                    output -= packet / 2;
+                 column -= packet;
+             }
+         }
