@@ -1,0 +1,422 @@
+diff --git a/src/startup_building_guest_queue_methods.cpp b/src/startup_building_guest_queue_methods.cpp
+index 14b4da77e128caf501300e24e46851088a2e678b..6000057a314ae5d258976b4ecb7412438d8b7f00 100644
+--- a/src/startup_building_guest_queue_methods.cpp
++++ b/src/startup_building_guest_queue_methods.cpp
+@@ -2,16 +2,6 @@
+ #include "startup_screen_mode_world.h"
+ #include "startup_world_deque_operations.h"
+ 
+-static ScreenMapPosition QueueCurrentPosition(BuildingGuestQueue* queue)
+-{
+-    return queue->current_58;
+-}
+-
+-static void QueueStorePosition(BuildingGuestQueue* queue, ScreenMapPosition position)
+-{
+-    queue->current_58 = position;
+-}
+-
+ static void QueueMoveGuest(BuildingGuestQueue* queue, unsigned int id, bool delayed)
+ {
+     ScreenModeCommand command;
+@@ -60,39 +50,36 @@ unsigned int BuildingGuestQueue::Count()
+ // FUNCTION: BEACHLIFE 0x004333f0
+ bool BuildingGuestQueue::AddGuest(unsigned int id, unsigned int feature, unsigned char flag)
+ {
+-    if (static_cast<unsigned int>(guests_08.end.Distance(guests_08.begin)) < word_04 && static_cast<unsigned int>(pending_30.end.Distance(pending_30.begin)) < word_04)
++    if (static_cast<unsigned int>(guests_08.end.Distance(guests_08.begin)) < word_04
++        && static_cast<unsigned int>(pending_30.end.Distance(pending_30.begin)) < word_04)
+     {
+         WorldDequePushBack(guests_08, static_cast<int>(id));
+         WorldDequePushBack(pending_30, static_cast<int>(feature));
+         if (flag)
+         {
+             if (word_04 > 10)
+-                QueueStorePosition(this, FindQueuePosition());
++                current_58 = FindQueuePosition();
+             else
+             {
+-                current_58 = positions_70[static_cast<unsigned int>(guests_08.end.Distance(guests_08.begin))];
++                unsigned int count = static_cast<unsigned int>(guests_08.end.Distance(guests_08.begin));
++                current_58.x = positions_70[count].x;
++                current_58.y = positions_70[count].y;
+             }
+-            ScreenModeCommand command;
+-            command.words[0] = owner_00;
+-            command.words[1] = id;
+-            command.words[2] = 0x21;
+-            command.words[3] = 0;
+-            command.words[4] = 0;
++            ScreenModeCommand command(owner_00, id, 0x21, 0, 0);
+             screen_mode_commands->QueueCommand(&command);
+-            if (!(CurrentScreenTerrain()->CellAt(QueueCurrentPosition(this))->flags_48 & 0x10000082)
+-                || (CurrentScreenTerrain()->CellAt(QueueCurrentPosition(this))->flags_48 & 0x10)
+-                || (CurrentScreenTerrain()->CellAt(QueueCurrentPosition(this))->flags_48 & 0x8000))
+-                QueueStorePosition(this, Position(static_cast<unsigned int>(guests_08.end.Distance(guests_08.begin))));
++            if ((CurrentScreenTerrain()->CellAt(current_58)->flags_48 & 0x10000082)
++                && !(CurrentScreenTerrain()->CellAt(current_58)->flags_48 & 0x10)
++                && !(CurrentScreenTerrain()->CellAt(current_58)->flags_48 & 0x8000))
++            {
++                QueueMoveGuest(this, id, false);
++                return true;
++            }
++            current_58 = Position(static_cast<unsigned int>(guests_08.end.Distance(guests_08.begin)));
+             QueueMoveGuest(this, id, false);
+         }
+         return true;
+     }
+-    ScreenModeCommand command;
+-    command.words[0] = owner_00;
+-    command.words[1] = id;
+-    command.words[2] = word_04 ? 0x20 : 0x22;
+-    command.words[3] = 0;
+-    command.words[4] = 0;
++    ScreenModeCommand command(owner_00, id, word_04 ? 0x20 : 0x22, 0, 0);
+     screen_mode_commands->QueueCommand(&command);
+     return false;
+ }
+diff --git a/src/startup_building_guest_queue_positions.cpp b/src/startup_building_guest_queue_positions.cpp
+index 244edc35abaf49f97d174240b2d883e8d74eb5c7..8a9108e3205dfeb9d16bfb89033c6d823ad86969 100644
+--- a/src/startup_building_guest_queue_positions.cpp
++++ b/src/startup_building_guest_queue_positions.cpp
+@@ -164,19 +164,16 @@ ScreenMapPosition BuildingGuestQueue::EntrancePosition()
+ // FUNCTION: BEACHLIFE 0x00434e00
+ ScreenMapPosition BuildingGuestQueue::FindQueuePosition()
+ {
+-    ScreenMapPosition base = current_58;
+-    ScreenMapPosition direction = { offset_68.x, offset_68.y };
+-    ScreenMapPosition candidate = QueueOffset(base, direction);
++    ScreenMapPosition candidate = QueueOffset(current_58, offset_68);
+     if (((QueueTileFlags(candidate) & 0x10000080) && !(QueueTileFlags(candidate) & 0x8000))
+         || ((QueueTileFlags(candidate) & 2)
+             && (!(QueueTileFlags(candidate) & 0x10) || (QueueTileFlags(candidate) & 0x8000))))
+         return candidate;
+-
+-    if (QueueSameDirection(direction, building_queue_offsets[2])
+-        || QueueSameDirection(direction, building_queue_offsets[5]))
++    if (QueueSameDirection(offset_68, building_queue_offsets[2])
++        || QueueSameDirection(offset_68, building_queue_offsets[5]))
+     {
+-        ScreenMapPosition first = QueueOffset(base, building_queue_offsets[0]);
+-        ScreenMapPosition second = QueueOffset(base, building_queue_offsets[6]);
++        ScreenMapPosition first = QueueOffset(building_queue_offsets[0], current_58);
++        ScreenMapPosition second = QueueOffset(building_queue_offsets[6], current_58);
+         if (QueuePointAllowed(second, 0x10000080) && QueuePointAllowed(first, 0x10000080))
+         {
+             if (std::rand() % 2)
+@@ -205,48 +202,63 @@ ScreenMapPosition BuildingGuestQueue::FindQueuePosition()
+             offset_68.y = building_queue_offsets[6].y;
+             return second;
+         }
++
++        ScreenMapPosition backward = { current_58.x - offset_68.x, current_58.y - offset_68.y };
++        if (((QueueTileFlags(backward) & 0x10000080) && !(QueueTileFlags(backward) & 0x8000))
++            || ((QueueTileFlags(backward) & 2)
++                && !(QueueTileFlags(backward) & 0x10)
++                && !(QueueTileFlags(backward) & 0x8000)))
++        {
++            offset_68.x = -offset_68.x;
++            offset_68.y = -offset_68.y;
++            return backward;
++        }
++        return candidate;
+     }
+     else
+     {
+-        ScreenMapPosition first = QueueOffset(base, building_queue_offsets[2]);
+-        ScreenMapPosition second = QueueOffset(base, building_queue_offsets[5]);
+-        if (QueuePointAllowed(second, 0x10000080) && QueuePointAllowed(first, 0x10000080))
++        ScreenMapPosition first;
++        first.x = building_queue_offsets[2].x + current_58.x;
++        first.y = building_queue_offsets[2].y + current_58.y;
++        ScreenMapPosition second = QueueOffset(building_queue_offsets[5], current_58);
++        if (!(QueuePointAllowed(second, 0x10000080) && QueuePointAllowed(first, 0x10000080)))
+         {
+-            if (std::rand() % 2)
++            if (QueuePointAllowed(second, 0x10000080))
++            {
++                offset_68.x = building_queue_offsets[5].x;
++                offset_68.y = building_queue_offsets[5].y;
++                return second;
++            }
++            if (QueuePointAllowed(first, 0x10000080))
+             {
+                 offset_68.x = building_queue_offsets[2].x;
+                 offset_68.y = building_queue_offsets[2].y;
+                 return first;
+             }
+-            offset_68.x = building_queue_offsets[5].x;
+-            offset_68.y = building_queue_offsets[5].y;
+-            return second;
+         }
+-        if (QueuePointAllowed(second, 0x10000080))
++        else
+         {
++            if (std::rand() % 2)
++            {
++                offset_68.x = building_queue_offsets[2].x;
++                offset_68.y = building_queue_offsets[2].y;
++                return first;
++            }
+             offset_68.x = building_queue_offsets[5].x;
+             offset_68.y = building_queue_offsets[5].y;
+             return second;
+         }
+-        if (QueuePointAllowed(first, 0x10000080))
++
++        ScreenMapPosition backward = { current_58.x - offset_68.x, current_58.y - offset_68.y };
++        if (((QueueTileFlags(backward) & 0x10000080) && !(QueueTileFlags(backward) & 0x8000))
++            || ((QueueTileFlags(backward) & 2)
++                && !(QueueTileFlags(backward) & 0x10)
++                && !(QueueTileFlags(backward) & 0x8000)))
+         {
+-            offset_68.x = building_queue_offsets[2].x;
+-            offset_68.y = building_queue_offsets[2].y;
+-            return first;
++            offset_68.x = -offset_68.x;
++            offset_68.y = -offset_68.y;
++            return backward;
+         }
+     }
+-    ScreenMapPosition backward = {
+-        static_cast<float>(static_cast<long double>(base.x) - direction.x),
+-        static_cast<float>(static_cast<long double>(base.y) - direction.y)
+-    };
+-    if (((QueueTileFlags(backward) & 0x10000080) && !(QueueTileFlags(backward) & 0x8000))
+-        || ((QueueTileFlags(backward) & 2)
+-            && !(QueueTileFlags(backward) & 0x10)
+-            && !(QueueTileFlags(backward) & 0x8000)))
+-    {
+-        offset_68.x = -direction.x;
+-        offset_68.y = -direction.y;
+-        return backward;
+-    }
+     return candidate;
+ }
+diff --git a/src/startup_screen_mode_can_place.cpp b/src/startup_screen_mode_can_place.cpp
+index a5ccb292f86607b26bc48c001d8c59206a2ee7f8..5b7784ca9d5c89386773a7f18ca53139d7bb4e65 100644
+--- a/src/startup_screen_mode_can_place.cpp
++++ b/src/startup_screen_mode_can_place.cpp
+@@ -89,7 +89,7 @@ unsigned char ScreenMode5Controller::CanPlace(ScreenPoint point, unsigned char d
+                     else if (!(required & flags))
+                         valid = cell_valid = 0;
+                 }
+-                else if (!screen_terrain_grid->CanPlaceBuilding(tile.x, tile.y, building_0c))
++                else if (!screen_terrain_grid->CanPlaceBuilding(tile, building_0c))
+                 {
+                     valid = 0;
+                     cell_valid = 0;
+diff --git a/src/startup_screen_mode_world.h b/src/startup_screen_mode_world.h
+index 2067da1db42c434e5a32a2a307e9dec4cf130348..3d00cbda9d345bbe9c6e58d769940985a3faae0b 100644
+--- a/src/startup_screen_mode_world.h
++++ b/src/startup_screen_mode_world.h
+@@ -124,7 +124,7 @@ struct ScreenTerrainGrid : TerrainRegistration
+     ScreenTerrainCell* CellAt(ScreenMapPosition position);                                        // 0x00435e60.
+     bool OutsideArea(int x, int y, unsigned int width, unsigned int height);                      // 0x00446420.
+     bool CanPlaceScenery(int x, int y, VariableScenery* scenery);                                 // 0x00446650.
+-    bool CanPlaceBuilding(int x, int y, VariableBuilding* building);                              // 0x004466d0.
++    bool CanPlaceBuilding(ScreenPoint tile, VariableBuilding* building);                          // 0x004466d0.
+     ScreenWorldPosition* ArrivalRoute(unsigned int* count);                                       // 0x00446880.
+     void ArrivalPosition(ScreenWorldPosition* position, int* heading, ScreenMapPosition* tile);   // 0x00447880.
+     void DeparturePosition(ScreenWorldPosition* position, int* heading, ScreenMapPosition* tile); // 0x004478d0.
+diff --git a/src/startup_screen_terrain_queries.cpp b/src/startup_screen_terrain_queries.cpp
+index 4b18027d1a46db902c7d15ad7bf207d7c47debc4..de546a397a2d2268c550dda6c1a3e1617b8df7cb 100644
+--- a/src/startup_screen_terrain_queries.cpp
++++ b/src/startup_screen_terrain_queries.cpp
+@@ -69,24 +69,37 @@ bool ScreenTerrainGrid::CanPlaceScenery(int x, int y, VariableScenery* scenery)
+     return false;
+ }
+ 
++static inline unsigned int CellFlags(ScreenTerrainGrid* grid, int x, int y)
++{
++    return grid->cells_0c[(static_cast<unsigned int>(y) % grid->height_08) * grid->width_04
++                          + static_cast<unsigned int>(x) % grid->width_04]
++        .flags_48;
++}
++
+ // FUNCTION: BEACHLIFE 0x004466d0
+-bool ScreenTerrainGrid::CanPlaceBuilding(int x, int y, VariableBuilding* building)
++bool ScreenTerrainGrid::CanPlaceBuilding(ScreenPoint tile, VariableBuilding* building)
+ {
+-    unsigned int flags = cells_0c[TileIndex(x, y)].flags_48;
++    unsigned int index = TileIndex(tile.x, tile.y);
+     unsigned int allowed = building->terrain_flags_31c;
+-    if (!(flags & allowed) && !(flags & 0xe0000100))
+-        return false;
+-    if (flags & 0x50)
+-        return false;
+-    if (allowed & 1)
++    if ((cells_0c[index].flags_48 & allowed) || (CellFlags(this, tile.x, tile.y) & 0xe0000100))
+     {
+-        if (allowed & 2)
+-            return (flags & 3) != 0;
+-        return (flags & 1) != 0;
++        unsigned int flags = CellFlags(this, tile.x, tile.y);
++        if (!(flags & 0x50))
++        {
++            if ((allowed & 1) && (allowed & 2))
++            {
++                if (flags & 3)
++                    return true;
++            }
++            else if (allowed & 2)
++                return (static_cast<unsigned char>(flags) & 2) ? true : false;
++            else if (allowed & 1)
++                return (flags & 1) ? true : false;
++            else
++                return (flags & 0x100) ? false : true;
++        }
+     }
+-    if (allowed & 2)
+-        return (flags & 2) != 0;
+-    return !(flags & 0x100);
++    return false;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x00446880
+diff --git a/src/startup_terrain_route_constructor.cpp b/src/startup_terrain_route_constructor.cpp
+index 9bb119a9c15a11412d3ec8277e3af44fbb12ae21..bcb1f1394da2b1e2196abb4f39895c1ef3732818 100644
+--- a/src/startup_terrain_route_constructor.cpp
++++ b/src/startup_terrain_route_constructor.cpp
+@@ -3,22 +3,26 @@
+ 
+ // FUNCTION: BEACHLIFE 0x00445600
+ ScreenTerrainRouteNode::ScreenTerrainRouteNode(const ScreenPoint* points, unsigned int count, unsigned int word04,
+-    unsigned int word08, unsigned int word0c, unsigned int word10, unsigned int word14,
+-    unsigned int word18, unsigned int word1c, unsigned int word20, unsigned int word24)
++    unsigned int word08, unsigned int word0c, unsigned int word10, unsigned int word14, unsigned int word18,
++    unsigned int word1c, unsigned int word20, unsigned int word24)
+ {
+     data_00 = ::operator new(count * sizeof(ScreenPoint), std::nothrow);
+     for (unsigned int i = 0; i < count; ++i)
+-        static_cast<ScreenPoint*>(data_00)[i] = points[i];
++    {
++        ScreenPoint point = points[i];
++        static_cast<ScreenPoint*>(data_00)[i] = point;
++    }
++    unsigned int* words = words_04;
+     count_28 = count;
+-    words_04[0] = word04;
+-    words_04[1] = word08;
+-    words_04[2] = word0c;
+-    words_04[3] = word10;
+-    words_04[4] = word14;
+-    words_04[5] = word18;
+-    words_04[6] = word1c;
+-    words_04[7] = word20;
+-    words_04[8] = word24;
++    words[0] = word04;
++    words[1] = word08;
++    words[2] = word0c;
++    words[3] = word10;
++    words[4] = word14;
++    words[5] = word18;
++    words[6] = word1c;
++    words[7] = word20;
++    words[8] = word24;
+     next_30 = 0;
+     disabled_2c = 0;
+ }
+diff --git a/src/startup_terrain_save.cpp b/src/startup_terrain_save.cpp
+index 8d250e6c3b4e5689f9f810374f4fbc66ad44e9e8..1fdbd6c6983a36009b9cb849655aeb6ed1836e68 100644
+--- a/src/startup_terrain_save.cpp
++++ b/src/startup_terrain_save.cpp
+@@ -11,13 +11,16 @@ void ScreenTerrainGrid::SaveState(GameFileReader* file)
+     file->Unknown3c(terrain_state_class_name);
+     file->Unknown24("sizeof", 0x154);
+     file->Unknown28("m_IslandSize", word_120);
+-    for (ScreenTerrainRouteNode* route = routes_1c; route; route = route->next_30)
++    ScreenTerrainRouteNode* route;
++    for (route = routes_1c; route; route = route->next_30)
+         file->Unknown24("m_BeachPoints->Closed", route->disabled_2c == 0);
+-    for (ScreenTerrainRouteNode* route = routes_20; route; route = route->next_30)
++    for (route = routes_20; route; route = route->next_30)
+         file->Unknown24("m_SeaPoints->Closed", route->disabled_2c == 0);
++    ScreenTerrainCell* cell = cells_0c;
+     for (unsigned int i = 0; i < width_04 * height_08; ++i)
+     {
+-        file->Unknown0c("m_uiFlags", cells_0c[i].flags_48);
+-        file->Unknown08("m_usZOffset", cells_0c[i].depth_50);
++        file->Unknown0c("m_uiFlags", cell->flags_48);
++        file->Unknown08("m_usZOffset", cell->depth_50);
++        ++cell;
+     }
+ }
+diff --git a/src/startup_world_route_search.cpp b/src/startup_world_route_search.cpp
+index 46acffe8a129e2e9f68102787bc65e45f7ffb8ea..d3a9a82b0da30382a7f8d9b94fc9560f02e7105d 100644
+--- a/src/startup_world_route_search.cpp
++++ b/src/startup_world_route_search.cpp
+@@ -1,41 +1,55 @@
+ #include "startup_world_subsystems.h"
+ 
++static inline ScreenTerrainCell* LinkedNext(ScreenTerrainCell* cell, unsigned int generation)
++{
++    if (cell->next_04 && cell->linked_generation_0c == generation)
++        return cell->next_04;
++    return 0;
++}
++
++static inline void LinkOpenRouteCell(ScreenTerrainCell* head, ScreenTerrainCell* cell, unsigned int generation)
++{
++    head->next_04 = cell;
++    head->linked_generation_0c = generation;
++}
++
+ // FUNCTION: BEACHLIFE 0x00430f00
+ bool WorldRouteFinder::SearchRoute(int x1, int y1, int x2, int y2)
+ {
+-    start_0c = { x1, y1 };
+-    end_position_28 = terrain_00->TilePosition(ScreenPoint(x2, y2), 4);
++    start_0c.x = x1;
++    start_0c.y = y1;
++    ScreenPoint end;
++    end.y = y2;
++    end.x = x2;
++    end_position_28 = terrain_00->TilePosition(end, 4);
+     start_position_1c = terrain_00->TilePosition(start_0c, 4);
+     unsigned int y = static_cast<unsigned int>(y2) % terrain_00->height_08;
+     unsigned int x = static_cast<unsigned int>(x2) % terrain_00->width_04;
+     ScreenTerrainCell* cell = &terrain_00->cells_0c[y * terrain_00->width_04 + x];
+     cell->cost_3c = 0;
+-    ScreenWorldPosition position = terrain_00->TilePosition(ScreenPoint(x1, y1), 4);
+-    int dx = static_cast<int>(static_cast<long double>(position.x) - start_position_1c.x);
+-    int dy = static_cast<int>(static_cast<long double>(position.y) - start_position_1c.y);
+-    cell->distance_38 = static_cast<int>(static_cast<unsigned int>(dx) * dx + static_cast<unsigned int>(dy) * dy);
+-    cell->score_34 = static_cast<int>(static_cast<unsigned int>(cell->cost_3c) + cell->distance_38);
++    {
++        ScreenWorldPosition position = terrain_00->TilePosition(ScreenPoint(x1, y1), 4);
++        x = static_cast<int>(static_cast<long double>(position.x) - start_position_1c.x);
++        y = static_cast<int>(static_cast<long double>(position.y) - start_position_1c.y);
++        cell->distance_38 = x * x + y * y;
++    }
++    cell->score_34 = cell->cost_3c + cell->distance_38;
+     cell->position_40.x = x2;
+     cell->position_40.y = y2;
+     cell->visited_generation_08 = generation_08;
+     cell->open_31 = 1;
+     cell->closed_30 = 0;
+-    cell->next_04 = 0;
+-    cell->linked_generation_0c = generation_08;
++    LinkOpenRouteCell(cell, 0, generation_08);
+     cell->parent_00 = 0;
+     data_88 = 0;
+-    cell_34.next_04 = cell;
+-    cell_34.linked_generation_0c = generation_08;
++    LinkOpenRouteCell(&cell_34, cell, generation_08);
+ 
+-    for (;;)
++    while (1)
+     {
+-        cell = cell_34.next_04;
+-        if (!cell || cell_34.linked_generation_0c != generation_08)
++        cell = LinkedNext(&cell_34, generation_08);
++        if (!cell)
+             return false;
+-        ScreenTerrainCell* next = cell->next_04;
+-        if (!next || cell->linked_generation_0c != generation_08)
+-            next = 0;
+-        cell_34.next_04 = next;
++        cell_34.next_04 = LinkedNext(cell, generation_08);
+         cell_34.linked_generation_0c = generation_08;
+         cell->closed_30 = 1;
+         cell->visited_generation_08 = generation_08;
