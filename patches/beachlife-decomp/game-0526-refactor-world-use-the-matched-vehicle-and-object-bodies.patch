@@ -1,0 +1,495 @@
+diff --git a/src/startup_variable_entity_vehicle.cpp b/src/startup_variable_entity_vehicle.cpp
+index 58838dc62e897c0e578bcbbb2bf08945dc2890bf..a9c2d03ba24cc1e1b496cc4877dd079249f069c4 100644
+--- a/src/startup_variable_entity_vehicle.cpp
++++ b/src/startup_variable_entity_vehicle.cpp
+@@ -58,8 +58,8 @@ void VariableEntity::SetDepartureHeading(int heading)
+ // FUNCTION: BEACHLIFE 0x00494da0
+ void VariableEntity::SetVehicleVariant(unsigned int variant)
+ {
+-    AsVehicle()->vehicle_variant_5cd = variant;
+-    ScreenDialogResource* resource = keyline_state_44;
+-    int rotation = AsVehicle()->heading_5d0 % resource->SelectedFrame()->plane_count_0c;
+-    resource->SelectVariant(rotation);
++    unsigned char value = variant;
++    AsVehicle()->vehicle_variant_5cd = value;
++    int rotation = AsVehicle()->heading_5d0 % keyline_state_44->SelectedFrame()->plane_count_0c;
++    keyline_state_44->SelectVariant(rotation);
+ }
+diff --git a/src/startup_world_object_receive_guest.cpp b/src/startup_world_object_receive_guest.cpp
+index cfd2197bb5d5a073fbfc5ef5728c1358d9c4d598..25f32e355064a6345e0b43f785dcbccf7f64ddda 100644
+--- a/src/startup_world_object_receive_guest.cpp
++++ b/src/startup_world_object_receive_guest.cpp
+@@ -4,6 +4,7 @@
+ // FUNCTION: BEACHLIFE 0x00491740
+ bool WorldObjectEntity::ReceiveGuest(unsigned int id)
+ {
++    unsigned int slot;
+     if (definition_60->flag_424)
+     {
+         unsigned int i;
+@@ -33,24 +34,43 @@ bool WorldObjectEntity::ReceiveGuest(unsigned int id)
+             }
+         }
+         if (i != definition_60->frame_count_3d0)
+-            return true;
++            if (i != definition_60->frame_count_3d0)
++                return true;
++        for (slot = 0; slot < definition_60->frame_count_3d0; ++slot)
++        {
++            if (slots_8c[slot].id_04 == -1)
++                break;
++        }
++        if (slot >= definition_60->frame_count_3d0)
++            return false;
++        ++word_a0;
++        slots_8c[slot].id_04 = id;
++        slots_8c[slot].flag_08 = 0;
++        slots_8c[slot].position_0c = 1;
++        WorldGuestEntity* guest = variable_world->FindObject(id)->AsGuest();
++        screen_mode_commands->RemoveCommands(id);
++        guest->lightning_state_318 = 0;
++        ScreenModeCommand state;
++        state.words[0] = id_28;
++        state.words[1] = id;
++        state.words[2] = 3;
++        state.words[3] = 0;
++        state.words[4] = 46;
++        screen_mode_commands->QueueCommand(&state);
++        return true;
+     }
+-    unsigned int slot;
+     for (slot = 0; slot < definition_60->frame_count_3d0; ++slot)
+     {
+         if (slots_8c[slot].id_04 == -1)
+             break;
+     }
+-    if (slot == definition_60->frame_count_3d0)
++    if (slot >= definition_60->frame_count_3d0)
+         return false;
+     ++word_a0;
+     slots_8c[slot].id_04 = id;
+     slots_8c[slot].flag_08 = 0;
+     slots_8c[slot].position_0c = 1;
+-    WorldGuestEntity* guest = variable_world->FindObject(id)->AsGuest();
+-    if (definition_60->flag_424)
+-        screen_mode_commands->RemoveCommands(id);
+-    guest->lightning_state_318 = 0;
++    variable_world->FindObject(id)->AsGuest()->lightning_state_318 = 0;
+     ScreenModeCommand state;
+     state.words[0] = id_28;
+     state.words[1] = id;
+diff --git a/src/startup_world_vehicle_animation.cpp b/src/startup_world_vehicle_animation.cpp
+index f3bc7bdc747bd43cf4cc01ba71ee335b79c96364..c2db6e418b05fc6976da3a9473c18e69aaa4e9c7 100644
+--- a/src/startup_world_vehicle_animation.cpp
++++ b/src/startup_world_vehicle_animation.cpp
+@@ -209,31 +209,42 @@ float WorldVehicleEntity::PassengerAnimation(float time, unsigned char boarding,
+         animation = vehicle_animation_57c300;
+         first = vehicle_animation_57c3d8;
+         break;
++    case 4:
++        if (additional)
++        {
++            animation = vehicle_animation_57c368;
++            first = vehicle_animation_57c414;
++            second = vehicle_animation_57c424;
++        }
++        else
++        {
++            animation = vehicle_animation_57c364;
++            first = vehicle_animation_57c410;
++        }
++        break;
+     case 1:
+         animation = vehicle_animation_57c33c;
+-        first = additional ? vehicle_animation_57c3f0 : vehicle_animation_57c3ec;
+         if (additional)
++        {
++            first = vehicle_animation_57c3f0;
+             second = vehicle_animation_57c400;
++        }
++        else
++            first = vehicle_animation_57c3ec;
+         break;
+     case 2:
+         if (!boarding)
+         {
+             unsigned int count;
+-            WorldBuildingEntity* building = variable_world->FindNamed("Wharf", &count)[0]->AsBuilding();
+-            ScreenMapPosition point = building->ContentPosition(building->count_178 - 1);
+-            ScreenWorldPosition position = { point.x, point.y, 0.0f };
++            VariableEntity** wharf = variable_world->FindNamed("Wharf", &count);
++            ScreenMapPosition point = wharf[0]->AsBuilding()->ContentPosition(wharf[0]->AsBuilding()->count_178 - 1);
++            ScreenWorldPosition position(point.x, point.y, 0.0f);
+             variable_world->FindObject(passengers_10c[passenger_count_5bc - 1])->SetWorldPosition(&position);
+             variable_world->FindObject(passengers_10c[passenger_count_5bc - 1])->visible_40 = 1;
++            return 0.5f;
+         }
+-        else
+-            variable_world->FindObject(passengers_10c[passenger_count_5bc - 1])->visible_40 = 0;
++        variable_world->FindObject(passengers_10c[passenger_count_5bc - 1])->visible_40 = 0;
+         return 0.5f;
+-    case 4:
+-        animation = additional ? vehicle_animation_57c368 : vehicle_animation_57c364;
+-        first = additional ? vehicle_animation_57c414 : vehicle_animation_57c410;
+-        if (additional)
+-            second = vehicle_animation_57c424;
+-        break;
+     case 5:
+         second = boarding ? vehicle_animation_57c47c : vehicle_animation_57c474;
+         break;
+@@ -251,37 +262,75 @@ float WorldVehicleEntity::PassengerAnimation(float time, unsigned char boarding,
+         driver = world_fishing_driver_animation;
+         break;
+     }
+-    ScreenWorldPosition position = Position();
+-    if (vehicle_type_f8 == 5)
++    float length;
++    unsigned int mode = 2;
++    if (vehicle_type_f8 != 5)
++    {
++        if (vehicle_type_f8 != 6)
++        {
++            if (boarding)
++                mode = 2;
++            else
++                mode = 1;
++        }
++        ScreenWorldPosition& position = position_30;
++        length = keyline_state_44->SetAnimation(animation, time, &position);
++        keyline_state_44->word_08 = mode;
++        if (first)
++        {
++            WorldMovingEntity* passenger = static_cast<WorldMovingEntity*>(variable_world->FindObject(passengers_10c[0]));
++            passenger->SetMovementPosition(position);
++            ScreenDialogResource* resource = passenger->keyline_state_44;
++            length = resource->SetAnimation(first, time, &position);
++            passenger->keyline_state_44->word_08 = mode;
++        }
++        if (second)
++        {
++            WorldMovingEntity* passenger = static_cast<WorldMovingEntity*>(variable_world->FindObject(passengers_10c[1]));
++            passenger->SetMovementPosition(position);
++            ScreenDialogResource* resource = passenger->keyline_state_44;
++            length = resource->SetAnimation(second, time, &position);
++            passenger->keyline_state_44->word_08 = mode;
++        }
++        if (rod1)
++            resource_100->SetAnimation(rod1, time, 0);
++        if (rod2)
++            resource_104->SetAnimation(rod2, time, 0);
++        if (driver)
++            resource_108->SetAnimation(driver, time, 0);
++    }
++    else
+     {
+         WorldGuestEntity* guest = variable_world->FindObject(passengers_10c[passenger_count_5bc - 1])->AsGuest();
+-        guest->SetMovementPosition(position);
++        ScreenWorldPosition copy = position_30;
++        ScreenWorldPosition& position = position_30;
++        guest->SetMovementPosition(copy);
+         guest->visible_40 = 1;
+         guest->keyline_state_44->SelectVariant(keyline_state_44->word_18);
+         guest->keyline_state_44->word_08 = 2;
+         if (guest->word_310)
+         {
+             guest->word_310->SelectVariant(keyline_state_44->word_18);
+-            guest->word_310->SetAnimation(vehicle_animation_57c484, time, &position);
+             if (boarding)
++            {
++                guest->word_310->SetAnimation(vehicle_animation_57c484, time, &position);
+                 guest->word_310->word_08 = 1;
+-            return guest->keyline_state_44->SetAnimation(second, time, &position);
++            }
++            else
++                guest->word_310->SetAnimation(vehicle_animation_57c484, time, &position);
++            ScreenDialogResource* resource = guest->keyline_state_44;
++            length = resource->SetAnimation(second, time, &position);
++        }
++        else if (boarding)
++        {
++            ScreenDialogResource* resource = guest->keyline_state_44;
++            length = resource->SetAnimation(vehicle_animation_57c480, time, &position);
++        }
++        else
++        {
++            ScreenDialogResource* resource = guest->keyline_state_44;
++            length = resource->SetAnimation(vehicle_animation_57c478, time, &position);
+         }
+-        return guest->keyline_state_44->SetAnimation(boarding ? vehicle_animation_57c480 : vehicle_animation_57c478, time, &position);
+     }
+-    unsigned int mode = vehicle_type_f8 == 6 ? 2 : boarding ? 2
+-                                                            : 1;
+-    float length = keyline_state_44->SetAnimation(animation, time, &position);
+-    keyline_state_44->word_08 = mode;
+-    if (first)
+-        length = AnimateVehiclePassenger(this, passengers_10c[0], first, time, mode);
+-    if (second)
+-        length = AnimateVehiclePassenger(this, passengers_10c[1], second, time, mode);
+-    if (rod1)
+-        resource_100->SetAnimation(rod1, time, 0);
+-    if (rod2)
+-        resource_104->SetAnimation(rod2, time, 0);
+-    if (driver)
+-        resource_108->SetAnimation(driver, time, 0);
+     return length;
+ }
+diff --git a/src/startup_world_vehicle_draw.cpp b/src/startup_world_vehicle_draw.cpp
+index da152a8da3543074a8e2b6f5033338cf1f619b8e..c455de2045fb618c580d7173a82a1c8e721df76c 100644
+--- a/src/startup_world_vehicle_draw.cpp
++++ b/src/startup_world_vehicle_draw.cpp
+@@ -1,129 +1,153 @@
+ #include "startup_world_vehicle_helpers.h"
+ #include "startup_screen_renderer.h"
+ 
++// VC6 evaluates the arguments right to left: the illness value before the fade.
++static void DrawVehicleGuest(VariableEntity* guest, const ScreenWorldPosition* point, float time)
++{
++    ScreenDialogResource* resource = guest->keyline_state_44;
++    float illness = guest->GuestValue467d70();
++    float fade = guest->GuestFade();
++    resource->DrawWorldModified(point, time, fade, illness);
++}
++
+ // FUNCTION: BEACHLIFE 0x00498f40
+ void WorldVehicleEntity::Unknown3c()
+ {
+-    if (state_3c == 0x48 || state_3c == 0x47)
++    if (state_3c != 0x48 && state_3c != 0x47)
++    {
++        if (vehicle_type_f8 == 0 && (state_3c == 0x44 || state_3c == 0x42))
++        {
++            float time = window_deactivation_state->time_158;
++            ScreenWorldPosition point = { position_30.x, position_30.y, position_30.z };
++            resource_fc->DrawWorld(&point, time);
++        }
++        if (vehicle_type_f8 == 6 && flag_900 && flag_901)
++        {
++            int original = keyline_state_44->word_18;
++            int rotated = (original + 1) % 8;
++            SelectVehicleVariant(keyline_state_44, rotated);
++            SelectVehicleVariant(resource_100, rotated);
++            SelectVehicleVariant(resource_104, rotated);
++            SelectVehicleVariant(resource_108, rotated);
++            VariableEntity::Unknown3c();
++            resource_100->DrawWorld(&position_30, window_deactivation_state->time_158);
++            resource_104->DrawWorld(&position_30, window_deactivation_state->time_158);
++            resource_108->DrawWorld(&position_30, window_deactivation_state->time_158);
++            SelectVehicleVariant(keyline_state_44, original);
++            SelectVehicleVariant(resource_100, original);
++            SelectVehicleVariant(resource_104, original);
++            for (unsigned int i = 0; i < passenger_count_5bc; ++i)
++            {
++                VariableEntity* guest = variable_world->FindObject(passengers_10c[i]);
++                SelectVehicleVariant(guest->keyline_state_44, rotated);
++                if (!flag_924)
++                {
++                    float time = window_deactivation_state->time_158;
++                    ScreenWorldPosition point = { guest->position_30.x, guest->position_30.y, guest->position_30.z };
++                    DrawVehicleGuest(guest, &point, time);
++                }
++                SelectVehicleVariant(guest->keyline_state_44, original);
++            }
++        }
++        else
++        {
++            VariableEntity::Unknown3c();
++            if (resource_100)
++            {
++                SelectVehicleVariant(resource_100, keyline_state_44->word_18);
++                resource_100->DrawWorld(&position_30, window_deactivation_state->time_158);
++            }
++            if (resource_104)
++            {
++                SelectVehicleVariant(resource_104, keyline_state_44->word_18);
++                resource_104->DrawWorld(&position_30, window_deactivation_state->time_158);
++            }
++            if (resource_108 && (variable_world->FindObject(word_5c8)->FlagAt00460370() || state_3c != 0x41))
++            {
++                SelectVehicleVariant(resource_108, keyline_state_44->word_18);
++                resource_108->DrawWorld(&position_30, window_deactivation_state->time_158);
++            }
++            if (vehicle_type_f8 == 6 && passenger_count_5bc)
++            {
++                VariableEntity* guest = variable_world->FindObject(passengers_10c[0]);
++                float raise = 0.0f;
++                if (screen_request_renderer->clip_mode_54 == 2)
++                    raise = 2.0f;
++                SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
++                {
++                    float time = window_deactivation_state->time_158;
++                    ScreenWorldPosition point = { position_30.x, position_30.y + raise, position_30.z };
++                    DrawVehicleGuest(guest, &point, time);
++                }
++                for (unsigned int i = 1; i < passenger_count_5bc; ++i)
++                {
++                    guest = variable_world->FindObject(passengers_10c[i]);
++                    if (!flag_924)
++                    {
++                        SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
++                        float time = window_deactivation_state->time_158;
++                        ScreenWorldPosition point = { position_30.x, position_30.y + raise, position_30.z };
++                        DrawVehicleGuest(guest, &point, time);
++                    }
++                }
++            }
++        }
++        if (vehicle_type_f8 != 2 && vehicle_type_f8 != 5 && vehicle_type_f8 != 6)
++        {
++            if (passenger_count_5bc)
++            {
++                float raise = 0.0f;
++                if (screen_request_renderer->clip_mode_54 == 2)
++                    raise = 2.0f;
++                VariableEntity* guest = variable_world->FindObject(passengers_10c[0]);
++                SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
++                {
++                    float time = window_deactivation_state->time_158;
++                    ScreenWorldPosition point = { position_30.x, position_30.y + raise, position_30.z };
++                    DrawVehicleGuest(guest, &point, time);
++                }
++                for (unsigned int i = 1; i < passenger_count_5bc; ++i)
++                {
++                    guest = variable_world->FindObject(passengers_10c[i]);
++                    if (!flag_924)
++                    {
++                        SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
++                        float time = window_deactivation_state->time_158;
++                        ScreenWorldPosition point = { position_30.x, position_30.y + raise, position_30.z };
++                        DrawVehicleGuest(guest, &point, time);
++                    }
++                }
++            }
++        }
++        else if (vehicle_type_f8 == 5)
++        {
++            SelectVehicleVariant(resource_928, keyline_state_44->word_18);
++            resource_928->DrawWorld(&position_30, window_deactivation_state->time_158);
++        }
++    }
++    else
+     {
+         ScreenWorldPosition point;
+-        int heading;
+         if (state_3c == 0x48)
+         {
+             point = departure_position_93c;
+             point.x -= departure_tile_950.x;
+             point.y -= departure_tile_950.y;
+-            heading = departure_heading_95c;
++            SelectVehicleVariant(keyline_state_44, departure_heading_95c % keyline_state_44->record->frames[0]->plane_count_0c);
+         }
+         else
+         {
+             point = arrival_position_930;
+             point.x -= arrival_tile_948.x;
+             point.y -= arrival_tile_948.y;
+-            heading = arrival_heading_958;
++            SelectVehicleVariant(keyline_state_44, arrival_heading_958 % keyline_state_44->record->frames[0]->plane_count_0c);
+         }
+-        SelectVehicleVariant(keyline_state_44, heading % keyline_state_44->record->frames[0]->plane_count_0c);
+-        keyline_state_44->DrawWorld(&point, window_deactivation_state->value_16c);
++        float value = window_deactivation_state->value_16c;
++        keyline_state_44->DrawWorld(&point, value);
+         if (vehicle_type_f8 == 5)
+         {
+             SelectVehicleVariant(resource_928, keyline_state_44->word_18);
+             resource_928->DrawWorld(&point, window_deactivation_state->time_158);
+         }
+-        return;
+-    }
+-    if (vehicle_type_f8 == 0 && (state_3c == 0x44 || state_3c == 0x42))
+-    {
+-        float time = window_deactivation_state->time_158;
+-        ScreenWorldPosition point = { position_30.x, position_30.y, position_30.z };
+-        resource_fc->DrawWorld(&point, time);
+-    }
+-    auto draw_guest = [&](VariableEntity* guest, ScreenWorldPosition point)
+-    {
+-        float time = window_deactivation_state->time_158;
+-        ScreenDialogResource* resource = guest->keyline_state_44;
+-        float illness = guest->GuestValue467d70();
+-        float fade = guest->GuestFade();
+-        resource->DrawWorldModified(&point, time, fade, illness);
+-    };
+-    auto draw_resource = [&](ScreenDialogResource* resource)
+-    {
+-        SelectVehicleVariant(resource, keyline_state_44->word_18);
+-        ScreenWorldPosition point = { position_30.x, position_30.y, position_30.z };
+-        resource->DrawWorld(&point, window_deactivation_state->time_158);
+-    };
+-    if (vehicle_type_f8 == 6 && flag_900 && flag_901)
+-    {
+-        int original = keyline_state_44->word_18;
+-        int rotated = (original + 1) % 8;
+-        SelectVehicleVariant(keyline_state_44, rotated);
+-        SelectVehicleVariant(resource_100, rotated);
+-        SelectVehicleVariant(resource_104, rotated);
+-        SelectVehicleVariant(resource_108, rotated);
+-        VariableEntity::Unknown3c();
+-        ScreenWorldPosition point = { position_30.x, position_30.y, position_30.z };
+-        resource_100->DrawWorld(&point, window_deactivation_state->time_158);
+-        resource_104->DrawWorld(&point, window_deactivation_state->time_158);
+-        resource_108->DrawWorld(&point, window_deactivation_state->time_158);
+-        SelectVehicleVariant(keyline_state_44, original);
+-        SelectVehicleVariant(resource_100, original);
+-        SelectVehicleVariant(resource_104, original);
+-        for (unsigned int i = 0; i < passenger_count_5bc; ++i)
+-        {
+-            VariableEntity* guest = variable_world->FindObject(passengers_10c[i]);
+-            SelectVehicleVariant(guest->keyline_state_44, rotated);
+-            if (!flag_924)
+-                draw_guest(guest, { guest->position_30.x, guest->position_30.y, guest->position_30.z });
+-            SelectVehicleVariant(guest->keyline_state_44, original);
+-        }
+-    }
+-    else
+-    {
+-        VariableEntity::Unknown3c();
+-        if (resource_100)
+-            draw_resource(resource_100);
+-        if (resource_104)
+-            draw_resource(resource_104);
+-        if (resource_108 && (variable_world->FindObject(word_5c8)->FlagAt00460370() || state_3c != 0x41))
+-            draw_resource(resource_108);
+-        if (vehicle_type_f8 == 6 && passenger_count_5bc)
+-        {
+-            VariableEntity* guest = variable_world->FindObject(passengers_10c[0]);
+-            float offset = screen_request_renderer->clip_mode_54 == 2 ? 2.0f : 0.0f;
+-            SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
+-            draw_guest(guest, { position_30.x, position_30.y + offset, position_30.z });
+-            for (unsigned int i = 1; i < passenger_count_5bc; ++i)
+-            {
+-                guest = variable_world->FindObject(passengers_10c[i]);
+-                if (!flag_924)
+-                {
+-                    SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
+-                    draw_guest(guest, { position_30.x, position_30.y + offset, position_30.z });
+-                }
+-            }
+-        }
+-    }
+-    if (vehicle_type_f8 != 2 && vehicle_type_f8 != 5 && vehicle_type_f8 != 6)
+-    {
+-        if (!passenger_count_5bc)
+-            return;
+-        float offset = screen_request_renderer->clip_mode_54 == 2 ? 2.0f : 0.0f;
+-        VariableEntity* guest = variable_world->FindObject(passengers_10c[0]);
+-        SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
+-        draw_guest(guest, { position_30.x, position_30.y + offset, position_30.z });
+-        for (unsigned int i = 1; i < passenger_count_5bc; ++i)
+-        {
+-            guest = variable_world->FindObject(passengers_10c[i]);
+-            if (!flag_924)
+-            {
+-                SelectVehicleVariant(guest->keyline_state_44, keyline_state_44->word_18);
+-                draw_guest(guest, { position_30.x, position_30.y + offset, position_30.z });
+-            }
+-        }
+-    }
+-    else if (vehicle_type_f8 == 5)
+-    {
+-        SelectVehicleVariant(resource_928, keyline_state_44->word_18);
+-        ScreenWorldPosition point = { position_30.x, position_30.y, position_30.z };
+-        resource_928->DrawWorld(&point, window_deactivation_state->time_158);
+     }
+ }

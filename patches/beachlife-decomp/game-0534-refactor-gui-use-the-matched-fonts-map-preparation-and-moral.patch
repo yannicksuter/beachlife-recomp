@@ -1,0 +1,817 @@
+diff --git a/src/startup_debug_font_constructor.cpp b/src/startup_debug_font_constructor.cpp
+index 81a29d2b46a45d62d4de32f88d1a2900328f8952..fc0a6390e26dfb7116465c2e1adca25d3a9a0c03 100644
+--- a/src/startup_debug_font_constructor.cpp
++++ b/src/startup_debug_font_constructor.cpp
+@@ -9,12 +9,16 @@
+ // FUNCTION: BEACHLIFE 0x00417df0
+ DebugFont::DebugFont(const char* face, unsigned int point_size, unsigned int style)
+ {
++    BITMAPINFO info;
++    HBITMAP bitmap;
++    unsigned int bytes;
++    SIZE extent;
+     size = point_size;
+     flags = style;
+ 
+     // Point sizes 21-40 skip the retail height store at 0x00417e46.
++    int height;
+     unsigned int width;
+-    unsigned int height;
+     if (point_size > 40)
+     {
+         width = 1024;
+@@ -31,27 +35,35 @@ DebugFont::DebugFont(const char* face, unsigned int point_size, unsigned int sty
+     }
+     image = new TgaImage(width, height, 8, 1);
+ 
+-    BITMAPINFOHEADER header;
+-    memset(&header, 0, sizeof(header));
+-    header.biSize = sizeof(header);
+-    header.biWidth = width;
+-    header.biHeight = height;
+-    header.biPlanes = 1;
+-    header.biCompression = BI_RGB;
+-    header.biBitCount = 32;
++    memset(&info.bmiHeader, 0, sizeof(BITMAPINFOHEADER));
++    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
++    info.bmiHeader.biWidth = width;
++    info.bmiHeader.biHeight = height;
++    info.bmiHeader.biPlanes = 1;
++    info.bmiHeader.biCompression = BI_RGB;
++    info.bmiHeader.biBitCount = 32;
+ 
+-    HDC dc = CreateCompatibleDC(0);
+     void* bits;
+-    HBITMAP bitmap = CreateDIBSection(dc, reinterpret_cast<BITMAPINFO*>(&header), DIB_RGB_COLORS, &bits, 0, 0);
++    HDC dc = CreateCompatibleDC(0);
++    bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, 0, 0);
+     SetMapMode(dc, MM_TEXT);
+-    int logical_height = MulDiv(size, GetDeviceCaps(dc, LOGPIXELSY), 72);
+-    unsigned char style_bits = static_cast<unsigned char>(style);
+-    HFONT font = CreateFontA(-logical_height,
++    int font_height = -MulDiv(size, GetDeviceCaps(dc, LOGPIXELSY), 72);
++    int weight;
++    if (style & 1)
++        weight = FW_BOLD;
++    else
++        weight = FW_NORMAL;
++    DWORD italic;
++    if (static_cast<unsigned char>(style) & 2)
++        italic = TRUE;
++    else
++        italic = FALSE;
++    HFONT font = CreateFontA(font_height,
+         0,
+         0,
+         0,
+-        (style_bits & 1) ? FW_BOLD : FW_NORMAL,
+-        (style_bits >> 1) & 1,
++        weight,
++        italic,
+         FALSE,
+         FALSE,
+         DEFAULT_CHARSET,
+@@ -60,7 +72,7 @@ DebugFont::DebugFont(const char* face, unsigned int point_size, unsigned int sty
+         DEFAULT_QUALITY,
+         VARIABLE_PITCH,
+         face);
+-    if (font == 0)
++    if (0 == font)
+     {
+         StartupFatal("Font::Font - error calling CreateFont");
+     }
+@@ -71,19 +83,18 @@ DebugFont::DebugFont(const char* face, unsigned int point_size, unsigned int sty
+     SetTextAlign(dc, TA_LEFT | TA_TOP);
+ 
+     // Draw each printable character into the DIB, recording its cell.
++    int x = 0;
+     char text[] = "x";
++    unsigned int y = 0;
+     memset(glyphs, 0, sizeof(glyphs));
+-    int x = 0;
+-    int y = 0;
+     for (char character = ' '; character < 127; ++character)
+     {
+         text[0] = character;
+-        SIZE extent;
+         GetTextExtentPoint32A(dc, text, 1, &extent);
+         if (static_cast<unsigned int>(x + extent.cx + 1) > width)
+         {
+-            y += extent.cy + 1;
+             x = 0;
++            y += extent.cy + 1;
+         }
+         ExtTextOutA(dc, x, y, ETO_OPAQUE, 0, text, 1, 0);
+         glyphs[character][0] = static_cast<unsigned short>(x);
+@@ -94,7 +105,8 @@ DebugFont::DebugFont(const char* face, unsigned int point_size, unsigned int sty
+     }
+ 
+     memset(kerning, 0, sizeof(kerning));
+-    KERNINGPAIR* pairs = new KERNINGPAIR[0x4000];
++    KERNINGPAIR* pairs;
++    pairs = new KERNINGPAIR[0x4000];
+     int count = GetKerningPairsA(dc, 0x4000, pairs);
+     for (int index = 0; index < count; ++index)
+     {
+@@ -113,7 +125,7 @@ DebugFont::DebugFont(const char* face, unsigned int point_size, unsigned int sty
+     }
+ 
+     // Any pixel with a lit green/blue nibble is glyph coverage.
+-    unsigned int bytes = height * width;
++    bytes = height * width;
+     unsigned char* coverage = new unsigned char[bytes];
+     memset(coverage, 0, bytes);
+     for (unsigned int row = 0; row < height; ++row)
+@@ -132,37 +144,29 @@ DebugFont::DebugFont(const char* face, unsigned int point_size, unsigned int sty
+     // Coverage becomes 0xff; uncovered pixels touching coverage (wrapping at
+     // the atlas edges) become the 0xfe outline.
+     unsigned char* out = image->pixels;
+-    for (unsigned int y_index = 0; y_index < height; ++y_index)
++    for (y = 0; y < height; ++y)
+     {
+-        for (unsigned int x_index = 0; x_index < width; ++x_index, ++out)
++        for (unsigned int x_index = 0; x_index < width; ++x_index)
+         {
+-            unsigned int middle = (y_index % height) * width;
+-            unsigned int centre = x_index % width;
+-            if (coverage[middle + centre])
++            if (coverage[(y % height) * width + x_index % width])
+             {
+                 *out = 0xff;
+             }
+-            else
++            else if (coverage[((y - 1) % height) * width + (x_index - 1) % width] || coverage[((y - 1) % height) * width + x_index % width] || coverage[((y - 1) % height) * width + (x_index + 1) % width] || coverage[(y % height) * width + (x_index - 1) % width] || coverage[(y % height) * width + (x_index + 1) % width] || coverage[((y + 1) % height) * width + (x_index - 1) % width] || coverage[((y + 1) % height) * width + x_index % width] || coverage[((y + 1) % height) * width + (x_index + 1) % width])
+             {
+-                unsigned int above = ((y_index - 1) % height) * width;
+-                unsigned int left = (x_index - 1) % width;
+-                unsigned int right = (x_index + 1) % width;
+-                unsigned int below = ((y_index + 1) % height) * width;
+-                if (coverage[above + left] || coverage[above + centre] || coverage[above + right] || coverage[middle + left] || coverage[middle + right] || coverage[below + left] || coverage[below + centre] || coverage[below + right])
+-                {
+-                    *out = 0xfe;
+-                }
++                *out = 0xfe;
+             }
++            ++out;
+         }
+     }
+     delete[] coverage;
+ 
+     unsigned char* white = image->palette + 255 * 3;
+     white[0] = 0xff;
++    unsigned char rgb555 = 0;
+     white[1] = 0xff;
+     white[2] = 0xff;
+-    unsigned char rgb555 = 0;
+-    if (screen_request_renderer->format_44 == 1)
++    if (1 == screen_request_renderer->format_44)
+     {
+         rgb555 = 1;
+     }
+diff --git a/src/startup_font_draw_line.cpp b/src/startup_font_draw_line.cpp
+index 462f56445d07ff6ded0f7771e3de299407e406e9..fa16762e69ee75eed342a14986c3c984786a276c 100644
+--- a/src/startup_font_draw_line.cpp
++++ b/src/startup_font_draw_line.cpp
+@@ -3,181 +3,148 @@
+ #include "startup_screen_renderer.h"
+ #include "tga_image.h"
+ 
++static inline RenderRectangle ClipBounds(ScreenRequestRenderer* renderer)
++{
++    return renderer->clip_rectangle;
++}
++
+ // FUNCTION: BEACHLIFE 0x004a0010
+ void ScreenFontRenderer::DrawTextLine(int x, int y, const unsigned short* text)
+ {
+     ScreenRequestRenderer* renderer = screen_request_renderer;
+-    unsigned int alignment = word_18;
+-    ScreenFontData* data = data_1c;
+     const unsigned short* cursor = text;
++    ScreenFontData* data = data_1c;
++    const signed char* kerning = data->kerning;
++    ScreenPoint point;
+ 
+-    if (alignment == 1 || alignment == 2)
++    switch (word_18)
+     {
+-        unsigned int measured_width = 0;
+-        for (const unsigned short* measure = text; *measure != 0; ++measure)
+-        {
+-            unsigned int current = *measure;
+-            unsigned short advance = static_cast<unsigned short>(
+-                data->glyphs[current][2] - data->glyphs[current][0]);
+-            unsigned int next = measure[1];
+-            if (next != 0)
+-            {
+-                advance = static_cast<unsigned short>(advance + data->kerning[current * 255 + next]);
+-            }
+-            measured_width += advance;
+-        }
+-        unsigned int offset = static_cast<unsigned int>(rectangle.width) - measured_width;
+-        if (alignment == 2)
+-        {
+-            offset >>= 1;
+-        }
+-        x += static_cast<int>(offset);
++    case 1:
++        x += rectangle.width - MeasureText(text);
++        break;
++    case 2:
++        x += (rectangle.width - MeasureText(text)) >> 1;
++        break;
+     }
+ 
+-    RenderRectangle left_clip = renderer->clip_rectangle;
+-    RenderRectangle top_clip = renderer->clip_rectangle;
+-    RenderRectangle right_clip = renderer->clip_rectangle;
+-    int clip_right = left_clip.x + right_clip.width;
+-    RenderRectangle bottom_clip = renderer->clip_rectangle;
+-    int clip_bottom = top_clip.y + bottom_clip.height;
++    int clip_left = ClipBounds(renderer).x;
++    int clip_top = ClipBounds(renderer).y;
++    int clip_right = clip_left + ClipBounds(renderer).width;
++    int clip_bottom = clip_top + ClipBounds(renderer).height;
+ 
+     TgaImage* image = data->image;
+     const unsigned char* source = image->pixels;
+     int source_stride = image->width;
+     const unsigned short* palette = image->converted_palette;
+ 
+-    if (renderer->unscaled_clip_5c != 0)
++    if (renderer->unscaled_clip_5c)
+     {
+         unsigned short* destination = renderer->AccessPixels();
+-        if (destination == 0)
+-        {
++        if (!destination)
+             return;
+-        }
+-        int destination_stride = static_cast<int>(renderer->SurfacePitch() >> 1);
+-        ScreenPoint position = renderer->SurfacePosition();
+-
+-        while (*cursor != 0)
++        int destination_stride = renderer->SurfacePitch() >> 1;
++        const ScreenPoint& position = renderer->SurfacePosition();
++        while (*cursor)
+         {
+-            int destination_y = rectangle.y + y - position.y;
+-            int destination_x = rectangle.x + x - position.x;
+-            unsigned int current = *cursor;
+-            int source_top = data->glyphs[current][1];
+-            int source_left = data->glyphs[current][0];
+-            int source_right = data->glyphs[current][2];
+-            int source_bottom = data->glyphs[current][3];
+-
++            point.x = rectangle.x + x;
++            point.y = rectangle.y + y;
++            point.x -= position.x;
++            point.y -= position.y;
++            const unsigned short* character = data->glyphs[*cursor];
++            ScreenRectangle glyph = { character[0], character[1], character[2], character[3] };
++            int destination_x = point.x;
++            int destination_y = point.y;
++            int source_left = glyph.left;
++            int source_top = glyph.top;
++            int source_right = glyph.right;
++            int source_bottom = glyph.bottom;
+             bool rejected = false;
+             if (destination_x > clip_right)
+-            {
+                 rejected = true;
+-            }
+             if (destination_y > clip_bottom)
+-            {
+                 rejected = true;
+-            }
+-            if (source_right - source_left + destination_x < left_clip.x)
+-            {
++            if (source_right - source_left + destination_x < clip_left)
+                 rejected = true;
+-            }
+-            if (source_bottom - source_top + destination_y >= top_clip.y && !rejected)
++            if (source_bottom - source_top + destination_y < clip_top)
++                rejected = true;
++            if (!rejected)
+             {
+-                if (destination_x < left_clip.x)
++                if (destination_x < clip_left)
+                 {
+-                    int difference = left_clip.x - destination_x;
+-                    destination_x += difference;
+-                    source_left += difference;
++                    int amount = clip_left - destination_x;
++                    destination_x += amount;
++                    source_left += amount;
+                 }
+                 if (source_right - source_left + destination_x > clip_right)
+-                {
+                     source_right = source_left - destination_x + clip_right;
+-                }
+-                if (destination_y < top_clip.y)
++                if (destination_y < clip_top)
+                 {
+-                    int difference = top_clip.y - destination_y;
+-                    destination_y += difference;
+-                    source_top += difference;
++                    int amount = clip_top - destination_y;
++                    destination_y += amount;
++                    source_top += amount;
+                 }
+                 if (source_bottom - source_top + destination_y > clip_bottom)
+-                {
+                     source_bottom = source_top - destination_y + clip_bottom;
+-                }
+                 DrawGlyphSurface(source, source_stride, destination, destination_stride, source_left, source_top, destination_x, destination_y, source_right - source_left, source_bottom - source_top, palette);
+             }
+ 
+-            current = *cursor;
+-            x += static_cast<int>(data->glyphs[current][2]) - data->glyphs[current][0];
+-            unsigned int next = cursor[1];
+-            if (next != 0)
+-            {
+-                x += data->kerning[current * 255 + next];
+-            }
++            x += data->glyphs[*cursor][2] - data->glyphs[*cursor][0];
++            if (cursor[1])
++                x += kerning[*cursor * 255 + cursor[1]];
+             ++cursor;
+         }
+         renderer->UnlockPixels();
+-        return;
+     }
+-
+-    bool has_text = *cursor != 0;
+-    unsigned short* destination = renderer->pixels_1c;
+-    int destination_stride = static_cast<int>(renderer->width);
+-    if (has_text)
++    else
+     {
+-        do
++        unsigned short* destination = renderer->pixels_1c;
++        int destination_stride = renderer->width;
++        while (*cursor)
+         {
+-            int destination_x = rectangle.x + x;
+-            int destination_y = rectangle.y + y;
+-            unsigned int current = *cursor;
+-            int source_top = data->glyphs[current][1];
+-            int source_right = data->glyphs[current][2];
+-            int source_left = data->glyphs[current][0];
+-            int source_bottom = data->glyphs[current][3];
+-
++            point.x = rectangle.x + x;
++            point.y = rectangle.y + y;
++            const unsigned short* character = data->glyphs[*cursor];
++            ScreenRectangle glyph = { character[0], character[1], character[2], character[3] };
++            int destination_x = point.x;
++            int destination_y = point.y;
++            int source_left = glyph.left;
++            int source_top = glyph.top;
++            int source_right = glyph.right;
++            int source_bottom = glyph.bottom;
+             bool rejected = false;
+             if (destination_x > clip_right)
+-            {
+                 rejected = true;
+-            }
+             if (destination_y > clip_bottom)
+-            {
+                 rejected = true;
+-            }
+-            if (source_right - source_left + destination_x < left_clip.x)
+-            {
++            if (source_right - source_left + destination_x < clip_left)
+                 rejected = true;
+-            }
+-            if (source_bottom - source_top + destination_y >= top_clip.y && !rejected)
++            if (source_bottom - source_top + destination_y < clip_top)
++                rejected = true;
++            if (!rejected)
+             {
+-                if (destination_x < left_clip.x)
++                if (destination_x < clip_left)
+                 {
+-                    int difference = left_clip.x - destination_x;
+-                    destination_x += difference;
+-                    source_left += difference;
++                    int amount = clip_left - destination_x;
++                    destination_x += amount;
++                    source_left += amount;
+                 }
+                 if (source_right - source_left + destination_x > clip_right)
+-                {
+                     source_right = source_left - destination_x + clip_right;
+-                }
+-                if (destination_y < top_clip.y)
++                if (destination_y < clip_top)
+                 {
+-                    int difference = top_clip.y - destination_y;
+-                    destination_y += difference;
+-                    source_top += difference;
++                    int amount = clip_top - destination_y;
++                    destination_y += amount;
++                    source_top += amount;
+                 }
+                 if (source_bottom - source_top + destination_y > clip_bottom)
+-                {
+                     source_bottom = source_top - destination_y + clip_bottom;
+-                }
+                 DrawGlyphDirect(source, source_stride, destination, destination_stride, source_left, source_top, destination_x, destination_y, source_right - source_left, source_bottom - source_top, palette);
+             }
+ 
+-            current = *cursor;
+-            x += static_cast<int>(data->glyphs[current][2]) - data->glyphs[current][0];
+-            unsigned int next = cursor[1];
+-            if (next != 0)
+-            {
+-                x += data->kerning[current * 255 + next];
+-            }
++            x += data->glyphs[*cursor][2] - data->glyphs[*cursor][0];
++            if (cursor[1])
++                x += kerning[*cursor * 255 + cursor[1]];
+             ++cursor;
+-        } while (*cursor != 0);
++        }
+     }
+ }
+diff --git a/src/startup_overlay_prepare_map.cpp b/src/startup_overlay_prepare_map.cpp
+index cb59717176c406d7b4f9bf7e02cbfeb1898433a7..0ae7fcd01ed4543bbca12c8e1f4f023bbcdac896 100644
+--- a/src/startup_overlay_prepare_map.cpp
++++ b/src/startup_overlay_prepare_map.cpp
+@@ -18,25 +18,24 @@ bool OverlayMapPrefix::PrepareMap(int width, int height, int tile_size, float pr
+     for (int y = 0; y < 32; ++y)
+         for (int x = 0; x < 32; ++x)
+         {
+-            OverlayCachedTile& tile = cached_tiles_e0[y * cache_width_d4 + x];
+-            tile.ready = 0;
+-            tile.view = 0;
+-            tile.water_01 = 0;
++            cached_tiles_e0[y * cache_width_d4 + x].ready = 0;
++            cached_tiles_e0[y * cache_width_d4 + x].view = 0;
++            cached_tiles_e0[y * cache_width_d4 + x].water_01 = 0;
+         }
+     FILE* file = fopen("data/temp/map", "rb");
+-    bool create = true;
+     if (file)
+     {
+-        fclose(file);
+         if (flag_103)
+-            create = false;
+-        else
+-            DeleteFileA("data/temp/map");
++        {
++            fclose(file);
++            goto map;
++        }
++        fclose(file);
++        DeleteFileA("data/temp/map");
+     }
+-    if (create)
+     {
+-        file = fopen("data/temp/map", "a+b");
+-        if (!file)
++        FILE* output = fopen("data/temp/map", "a+b");
++        if (!output)
+             StartupFatal("Sorry Could not open the temporary map file... Exiting");
+         unsigned short* row = static_cast<unsigned short*>(::operator new(tile_size_dc * tile_size_dc * 128, std::nothrow));
+         unsigned int total = cache_height_d8 * cache_width_d4;
+@@ -45,10 +44,11 @@ bool OverlayMapPrefix::PrepareMap(int width, int height, int tile_size, float pr
+         for (int y = 0; y < static_cast<int>(cache_height_d8); ++y)
+         {
+             archive_154->LoadRow(y, source);
+-            for (int x = 0; x < static_cast<int>(cache_width_d4); ++x)
++            int offset = 0;
++            for (int x = 0; x < static_cast<int>(cache_width_d4); ++x, offset += 0x8000)
+             {
+-                const unsigned short* colours = source + x * 0x8000;
+-                const unsigned short* depths = colours + 0x4000;
++                unsigned short* colours = source + x * 0x8000;
++                unsigned short* depths = source + 0x4000 + offset;
+                 for (int pixel = 0; pixel < tile_size_dc * tile_size_dc; ++pixel)
+                 {
+                     row[(x * tile_size_dc * tile_size_dc + pixel) * 2] = colours[pixel];
+@@ -58,12 +58,13 @@ bool OverlayMapPrefix::PrepareMap(int width, int height, int tile_size, float pr
+                 if ((completed & 7) == 0)
+                     screen_request_renderer->SetViewScale(static_cast<double>(completed) / static_cast<int>(total) * progress);
+             }
+-            fwrite(row, tile_size_dc * tile_size_dc * 128, 1, file);
++            fwrite(row, tile_size_dc * tile_size_dc * 128, 1, output);
+         }
+         ::operator delete(source);
+-        fclose(file);
++        fclose(output);
+         ::operator delete(row);
+     }
++map:
+     mapped_file_f4 = new (std::nothrow) OverlayMappedFile("data/temp/map");
+     loaded_c0 = 1;
+     return true;
+diff --git a/src/startup_screen_dialog_resource_building_progress.cpp b/src/startup_screen_dialog_resource_building_progress.cpp
+index 55fb6da8aa1df3d12f2c81657b14a4de1d494a49..77f7383ef2db82733ef59058d17647f483fea09c 100644
+--- a/src/startup_screen_dialog_resource_building_progress.cpp
++++ b/src/startup_screen_dialog_resource_building_progress.cpp
+@@ -6,11 +6,10 @@
+ #include "window_activation.h"
+ 
+ // FUNCTION: BEACHLIFE 0x00413790
+-void ScreenDialogResource::DrawBuildingProgress(const ScreenWorldPosition* position,
+-    unsigned int width, unsigned int height, float progress, unsigned char front)
++void ScreenDialogResource::DrawBuildingProgress(const ScreenWorldPosition* position, unsigned int width,
++    unsigned int height, float progress, unsigned char front)
+ {
+-    ScreenDialogResourceRecord* resource = record;
+-    if (resource->format_18 != 5)
++    if (record->format_18 != 5)
+     {
+         ScreenPoint screen = overlay_map->WorldToScreen(*position);
+         if (word_10)
+@@ -20,81 +19,94 @@ void ScreenDialogResource::DrawBuildingProgress(const ScreenWorldPosition* posit
+         }
+         screen.x += CurrentFrameValue();
+         screen.y += SelectedFrame()->word_14;
+-        UpdateFrame(window_deactivation_state->clock_158);
+-        int left = 0, top = 0;
+-        int right = SelectedFrame()->width_0e;
+-        int bottom = SelectedFrame()->height_10;
+-        if (!screen_request_renderer->ClipRectangle(screen.x, screen.y, left, top, right, bottom))
++        float clock = window_deactivation_state->clock_158;
++        UpdateFrame(clock);
++        ScreenDialogResourceFrame* frame = SelectedFrame();
++        int x = screen.x;
++        int y = screen.y;
++        int left = 0;
++        int right = frame->width_0e;
++        int top = 0;
++        int bottom = frame->height_10;
++        if (!screen_request_renderer->ClipRectangle(x, y, left, top, right, bottom))
+             return;
+-        unsigned int depth = overlay_map->DepthAt(position) + 16;
++        unsigned short depth = overlay_map->DepthAt(position) + 16;
+         unsigned short* destination = screen_request_renderer->pixels_1c;
+         const unsigned char* data = SelectedFrame()->SelectData(word_14, word_18);
+         const unsigned short* palette = record->palettes[word_1c];
+         unsigned int stride = screen_request_renderer->width;
+-        ScreenDialogResourceFrame* frame = SelectedFrame();
+-        int limit = static_cast<int>((static_cast<long double>(progress) - 1.0f) * frame->height_10);
++        int frame_width = SelectedFrame()->width_0e;
++        int frame_height = SelectedFrame()->height_10;
++        int limit = static_cast<int>((static_cast<long double>(progress) - 1.0f) * frame_height);
+         if (bottom > limit)
+             bottom = limit;
+         if (screen_request_renderer->clip_mode_54 == 1)
+-            ResourceRaster3(destination, data, palette, stride, screen.x, screen.y, frame->width_0e, frame->height_10, left, top, right, bottom, depth, frame->word_14, 0, 0, 0);
+-        return;
+-    }
+-    if (word_10)
+-    {
+-        word_10 = 0;
+-        word_14 = 0;
+-    }
+-    int left = 0, top = 0;
+-    int right = resource->frames[0]->width_0e;
+-    int bottom = resource->frames[0]->height_10;
+-    ScreenPoint screen = overlay_map->WorldToScreen(*position);
+-    screen.x += CurrentFrameValue();
+-    screen.y += SelectedFrame()->word_14;
+-    if (!screen_request_renderer->ClipRectangle(screen.x, screen.y, left, top, right, bottom))
+-        return;
+-    ScreenPoint first = CurrentScreenTerrain()->WorldToTile(*position);
+-    ScreenPoint last = first;
+-    for (int count = static_cast<int>(height - 1); count > 0; --count)
+-        screen_terrain_grid->Step(last, 0, &last);
+-    for (int count = static_cast<int>(width - 1); count > 0; --count)
+-        screen_terrain_grid->Step(last, 6, &last);
+-    OverlayMapPrefix* map = overlay_map;
+-    ScreenWorldPosition point = screen_terrain_grid->TilePosition(last, 0);
+-    int first_depth = map->DepthAt(&point);
+-    map = overlay_map;
+-    point = screen_terrain_grid->TilePosition(first, 1);
+-    int last_depth = map->DepthAt(&point);
+-    resource->frames[0]->time_04 = window_deactivation_state->clock_158;
+-    resource->frames[1]->time_04 = window_deactivation_state->clock_158;
+-    float depth_step = static_cast<long double>(last_depth - first_depth) / resource->unknown_20[word_18];
+-    int frame_height = resource->frames[0]->height_10;
+-    if (!front)
+-    {
+-        int limit = static_cast<int>((1.0L - progress) * frame_height);
+-        if (bottom > limit)
+-            bottom = limit;
++            ResourceRaster3(destination, data, palette, stride, x, y, frame_width, frame_height, left, top, right, bottom, depth, SelectedFrame()->word_14, 0, 0, 0);
+     }
+     else
+     {
+-        int limit = frame_height - static_cast<int>(static_cast<long double>(frame_height) * progress);
+-        if (top < limit)
++        ScreenDialogResourceRecord* resource = record;
++        if (word_10)
++        {
++            word_10 = 0;
++            word_14 = 0;
++        }
++        int left = 0;
++        int right = resource->frames[0]->width_0e;
++        int top = 0;
++        int bottom = resource->frames[0]->height_10;
++        ScreenPoint screen = overlay_map->WorldToScreen(*position);
++        screen.x += CurrentFrameValue();
++        screen.y += SelectedFrame()->word_14;
++        if (!screen_request_renderer->ClipRectangle(screen.x, screen.y, left, top, right, bottom))
++            return;
++        ScreenPoint first;
++        first = CurrentScreenTerrain()->WorldToTile(*position);
++        ScreenPoint last = first;
++        for (int count = static_cast<int>(height - 1); count > 0; --count)
++            screen_terrain_grid->Step(last, 0, &last);
++        for (int width_count = static_cast<int>(width - 1); width_count > 0; --width_count)
++            screen_terrain_grid->Step(last, 6, &last);
++        OverlayMapPrefix* map = overlay_map;
++        ScreenWorldPosition point = screen_terrain_grid->TilePosition(last, 0);
++        int first_depth = map->DepthAt(&point);
++        map = overlay_map;
++        point = screen_terrain_grid->TilePosition(first, 1);
++        int last_depth = map->DepthAt(&point);
++        float difference = static_cast<float>(last_depth - first_depth);
++        float clock = window_deactivation_state->clock_158;
++        resource->frames[0]->time_04 = clock;
++        clock = window_deactivation_state->clock_158;
++        resource->frames[1]->time_04 = clock;
++        unsigned int plane = word_18;
++        float divisor = resource->unknown_20[plane];
++        float depth_step = static_cast<long double>(difference) / divisor;
++        int frame_height = resource->frames[0]->height_10;
++        if (!front)
+         {
+-            screen.y += limit - top;
+-            top = limit;
++            int limit = static_cast<int>((1.0L - progress) * frame_height);
++            if (bottom > limit)
++                bottom = limit;
++        }
++        else
++        {
++            int limit = frame_height - static_cast<int>(static_cast<long double>(frame_height) * progress);
++            if (top < limit)
++            {
++                screen.y += limit - top;
++                top = limit;
++            }
++        }
++        ScreenRequestRenderer* renderer = screen_request_renderer;
++        if (renderer->clip_mode_54 == 2)
++        {
++            ScreenDialogResourceFrame* frame = resource->frames[0];
++            ResourceBuildingRasterAt00407740(renderer->pixels_1c, frame->SelectData(word_14, word_18), resource->frames[1]->SelectData(word_14, plane), resource->palettes[0], renderer->width, screen.x, screen.y, frame->width_0e, frame->height_10, left, top, right, bottom, first_depth, depth_step);
++        }
++        else
++        {
++            ScreenDialogResourceFrame* frame = resource->frames[0];
++            ResourceBuildingRasterAt004067d0(renderer->pixels_1c, frame->SelectData(word_14, word_18), resource->frames[1]->SelectData(word_14, plane), resource->palettes[0], renderer->width, screen.x, screen.y, frame->width_0e, frame->height_10, left, top, right, bottom, first_depth, depth_step);
+         }
+     }
+-    ScreenRequestRenderer* renderer = screen_request_renderer;
+-    ScreenDialogResourceFrame* frame = resource->frames[0];
+-    ScreenDialogResourceFrame* depth_frame = resource->frames[1];
+-    const unsigned short* palette = resource->palettes[0];
+-    unsigned int stride = renderer->width;
+-    unsigned short* destination = renderer->pixels_1c;
+-    int frame_width = frame->width_0e;
+-    frame_height = frame->height_10;
+-    const unsigned char* depth_data = depth_frame->SelectData(word_14, word_18);
+-    const unsigned char* image_data = frame->SelectData(word_14, word_18);
+-    if (renderer->clip_mode_54 == 2)
+-        ResourceBuildingRasterAt00407740(destination, image_data, depth_data, palette, stride, screen.x, screen.y, frame_width, frame_height, left, top, right, bottom, first_depth, depth_step);
+-    else
+-        ResourceBuildingRasterAt004067d0(destination, image_data, depth_data, palette, stride, screen.x, screen.y, frame_width, frame_height, left, top, right, bottom, first_depth, depth_step);
+ }
+diff --git a/src/startup_world_morale_draw.cpp b/src/startup_world_morale_draw.cpp
+index 343487ee8ad5cf7a70a46705a7e31973b5eedb7e..5e0cd2f882941b39642186b891ab8880bf19efa3 100644
+--- a/src/startup_world_morale_draw.cpp
++++ b/src/startup_world_morale_draw.cpp
+@@ -6,49 +6,47 @@
+ // GLOBAL: BEACHLIFE 0x0057badc
+ const char* world_staff_morale_resource = "UI3_hud_smile";
+ 
+-static void DrawMoraleSelection(ScreenPoint* position, float value,
+-    ScreenDialogResource* resource, ScreenRequestRenderer* renderer)
++// The extended-precision products (retail keeps them on the x87 stack until
++// each conversion) are long double here.
++// FUNCTION: BEACHLIFE 0x0047c0a0
++void DrawGuestHappiness(ScreenPoint* position, float happiness, ScreenDialogResource* resource)
+ {
+-    int frame = static_cast<int>(static_cast<long double>(value) * 5.0L);
++    ScreenRequestRenderer* renderer = screen_request_renderer;
++
++    int frame = static_cast<int>(static_cast<long double>(happiness) * 5.0L);
+     if (frame >= 5)
+         --frame;
+     resource->word_14 = frame;
+-    unsigned int bright = renderer->ConvertColour(255, 255, 0);
+-    unsigned int dark = renderer->ConvertColour(201, 202, 0);
+-    long double scale = renderer->value_58;
++    unsigned short bright = renderer->ConvertColour(255, 255, 0);
++    unsigned short dark = renderer->ConvertColour(201, 202, 0);
++    float renderer_scale = renderer->value_58;
++    long double scale = renderer_scale;
+     position->x = static_cast<int>(position->x * scale);
+     position->y = static_cast<int>(position->y * scale);
+-    int half = static_cast<int>(scale * 25.0L);
+-    int length = static_cast<int>(scale * 17.0L);
+-    position->x -= half;
+-    int bottom = static_cast<int>(static_cast<long double>(half) * 2.5L + position->y);
+-    int top = position->y - half;
+-    int x = position->x;
+-    renderer->DrawLine(x + 1, top, x + length, top, bright);
+-    renderer->DrawLine(x, top, x, top + length, dark);
+-    renderer->DrawLine(x + 2, top + 1, x + length, top + 1, dark);
+-    renderer->DrawLine(x + 1, top, x + 1, top + length, bright);
+-    resource->Draw(x + 4, top + 4, 0xffff, 999999.0f);
+-    renderer->DrawLine(x, bottom, x + length, bottom, dark);
+-    renderer->DrawLine(x, bottom, x, bottom - length, dark);
+-    renderer->DrawLine(x + 1, bottom - 1, x + length, bottom - 1, bright);
+-    renderer->DrawLine(x + 1, bottom - 1, x + 1, bottom - length, bright);
+-    position->x += half * 2;
+-    x = position->x;
+-    renderer->DrawLine(x, top, x - length, top, bright);
+-    renderer->DrawLine(x, top, x, top + length, bright);
+-    renderer->DrawLine(x - 1, top + 1, x - length, top + 1, dark);
+-    renderer->DrawLine(x - 1, top + 1, x - 1, top + length, dark);
+-    renderer->DrawLine(x, bottom, x - length, bottom, dark);
+-    renderer->DrawLine(x, bottom - 1, x, bottom - length, bright);
+-    renderer->DrawLine(x, bottom - 1, x - length, bottom - 1, bright);
+-    renderer->DrawLine(x - 1, bottom - 2, x - 1, bottom - length, dark);
+-}
+-
+-// FUNCTION: BEACHLIFE 0x0047c0a0
+-void DrawGuestHappiness(ScreenPoint* position, float happiness, ScreenDialogResource* resource)
+-{
+-    DrawMoraleSelection(position, happiness, resource, screen_request_renderer);
++    long double width = scale * 25.0L;
++    int extent_x = static_cast<int>(width);
++    int extent_y = static_cast<int>(scale * 17.0L);
++    position->x -= static_cast<int>(width);
++    long double half = static_cast<long double>(extent_x) * 2.5L;
++    int bottom = static_cast<int>(half + position->y);
++    renderer->DrawLine(position->x + 1, (position->y - extent_x), position->x + extent_y, (position->y - extent_x), bright);
++    renderer->DrawLine(position->x, (position->y - extent_x), position->x, (position->y - extent_x) + extent_y, dark);
++    renderer->DrawLine(position->x + 2, (position->y - extent_x) + 1, position->x + extent_y, (position->y - extent_x) + 1, dark);
++    renderer->DrawLine(position->x + 1, (position->y - extent_x), position->x + 1, (position->y - extent_x) + extent_y, bright);
++    resource->Draw(position->x + 4, (position->y - extent_x) + 4, 0xffff, 999999.0f);
++    renderer->DrawLine(position->x, bottom, position->x + extent_y, bottom, dark);
++    renderer->DrawLine(position->x, bottom, position->x, bottom - extent_y, dark);
++    renderer->DrawLine(position->x + 1, bottom - 1, position->x + extent_y, bottom - 1, bright);
++    renderer->DrawLine(position->x + 1, bottom - 1, position->x + 1, bottom - extent_y, bright);
++    position->x += static_cast<int>(width) * 2;
++    renderer->DrawLine(position->x, (position->y - extent_x), position->x - extent_y, (position->y - extent_x), bright);
++    renderer->DrawLine(position->x, (position->y - extent_x), position->x, (position->y - extent_x) + extent_y, bright);
++    renderer->DrawLine(position->x - 1, (position->y - extent_x) + 1, position->x - extent_y, (position->y - extent_x) + 1, dark);
++    renderer->DrawLine(position->x - 1, (position->y - extent_x) + 1, position->x - 1, (position->y - extent_x) + extent_y, dark);
++    renderer->DrawLine(position->x, bottom, position->x - extent_y, bottom, dark);
++    renderer->DrawLine(position->x, bottom - 1, position->x, bottom - extent_y, bright);
++    renderer->DrawLine(position->x, bottom - 1, position->x - extent_y, bottom - 1, bright);
++    renderer->DrawLine(position->x - 1, bottom - 2, position->x - 1, bottom - extent_y, dark);
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x00490cf0
+@@ -57,6 +55,40 @@ void DrawStaffMorale(ScreenPoint* position, float morale)
+     ScreenRequestRenderer* renderer = screen_request_renderer;
+     ScreenDialogResource* resource = screen_dialog_resources->Lookup(world_staff_morale_resource);
+     resource->word_08 = 3;
+-    DrawMoraleSelection(position, morale, resource, renderer);
++
++    int frame = static_cast<int>(static_cast<long double>(morale) * 5.0L);
++    if (frame >= 5)
++        --frame;
++    resource->word_14 = frame;
++    unsigned short bright = renderer->ConvertColour(255, 255, 0);
++    unsigned short dark = renderer->ConvertColour(201, 202, 0);
++    float renderer_scale = renderer->value_58;
++    long double scale = renderer_scale;
++    position->x = static_cast<int>(position->x * scale);
++    position->y = static_cast<int>(position->y * scale);
++    long double width_f = scale * 25.0L;
++    int width = static_cast<int>(width_f);
++    int height = static_cast<int>(scale * 17.0L);
++    position->x -= static_cast<int>(width_f);
++    long double half = static_cast<long double>(width) * 2.5L;
++    int bottom = static_cast<int>(half + position->y);
++    renderer->DrawLine(position->x + 1, (position->y - width), position->x + height, (position->y - width), bright);
++    renderer->DrawLine(position->x, (position->y - width), position->x, (position->y - width) + height, dark);
++    renderer->DrawLine(position->x + 2, (position->y - width) + 1, position->x + height, (position->y - width) + 1, dark);
++    renderer->DrawLine(position->x + 1, (position->y - width), position->x + 1, (position->y - width) + height, bright);
++    resource->Draw(position->x + 4, (position->y - width) + 4, 0xffff, 999999.0f);
++    renderer->DrawLine(position->x, bottom, position->x + height, bottom, dark);
++    renderer->DrawLine(position->x, bottom, position->x, bottom - height, dark);
++    renderer->DrawLine(position->x + 1, bottom - 1, position->x + height, bottom - 1, bright);
++    renderer->DrawLine(position->x + 1, bottom - 1, position->x + 1, bottom - height, bright);
++    position->x += static_cast<int>(width_f) * 2;
++    renderer->DrawLine(position->x, (position->y - width), position->x - height, (position->y - width), bright);
++    renderer->DrawLine(position->x, (position->y - width), position->x, (position->y - width) + height, bright);
++    renderer->DrawLine(position->x - 1, (position->y - width) + 1, position->x - height, (position->y - width) + 1, dark);
++    renderer->DrawLine(position->x - 1, (position->y - width) + 1, position->x - 1, (position->y - width) + height, dark);
++    renderer->DrawLine(position->x, bottom, position->x - height, bottom, dark);
++    renderer->DrawLine(position->x, bottom - 1, position->x, bottom - height, bright);
++    renderer->DrawLine(position->x, bottom - 1, position->x - height, bottom - 1, bright);
++    renderer->DrawLine(position->x - 1, bottom - 2, position->x - 1, bottom - height, dark);
+     screen_dialog_resources->Release(resource);
+ }

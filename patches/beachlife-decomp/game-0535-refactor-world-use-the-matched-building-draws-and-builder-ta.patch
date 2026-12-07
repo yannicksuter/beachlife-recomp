@@ -1,0 +1,1203 @@
+diff --git a/src/startup_building_builder_tasks.cpp b/src/startup_building_builder_tasks.cpp
+index 393cb082941bc5ff6499958c02237d63df87cfa7..3980bb82285fd66603181c5358492f4eca1a181d 100644
+--- a/src/startup_building_builder_tasks.cpp
++++ b/src/startup_building_builder_tasks.cpp
+@@ -200,18 +200,26 @@ int VariableBuildingStatus::DirectBuilder(unsigned int builder, unsigned int bui
+ ScreenPoint BuildingStatusEntry::BuilderPosition(unsigned int builder)
+ {
+     WorldBuildingEntity* building = variable_world->FindObject(id_00)->AsBuilding();
++    ScreenPoint result;
++    result.x = 0;
++    result.y = 0;
+     float limit = building->building_60->build_time_d94;
+     for (int index = 0; static_cast<long double>(index) < limit || std::isnan(limit); ++index)
+     {
+-        if (indices_54[index] == builder || indices_54[index] == -1)
++        Detail* detail;
++        if (indices_54[index] != static_cast<int>(builder))
+         {
+-            if (indices_54[index] != builder)
+-                indices_54[index] = builder;
+-            Detail* detail = details_2c[index];
+-            return { static_cast<int>(detail->word_00), static_cast<int>(detail->word_04) };
++            if (indices_54[index] != -1)
++                continue;
++            indices_54[index] = builder;
++            detail = details_2c[index];
+         }
++        else
++            detail = details_2c[index];
++        result = ScreenPoint(detail->word_00, detail->word_04);
++        break;
+     }
+-    return { 0, 0 };
++    return result;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x00422940
+diff --git a/src/startup_building_footprint.cpp b/src/startup_building_footprint.cpp
+index f3a4990e044ae781ef5d81c7aea0316fc895ed9a..b3c2c1f04dfd5a5700fed622bcc58295de1875cc 100644
+--- a/src/startup_building_footprint.cpp
++++ b/src/startup_building_footprint.cpp
+@@ -6,26 +6,70 @@
+ #include <cstdlib>
+ #include <cstring>
+ 
+-static ScreenTerrainCell* BuildingFootprintCell(ScreenTerrainGrid* grid, ScreenPoint tile)
++static inline ScreenTerrainCell* FootprintCell(ScreenTerrainGrid* grid, ScreenPoint tile)
+ {
+     return &grid->cells_0c[grid->TileIndex(tile.x, tile.y)];
+ }
+ 
++static inline unsigned int FootprintFlags(ScreenTerrainGrid* grid, int x, int y)
++{
++    unsigned int index = grid->TileIndex(x, y);
++    return grid->cells_0c[index].flags_48;
++}
++
++static inline void SetFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 = flags;
++}
++
++static inline void AddFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 |= flags;
++}
++
++static inline void ClearFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 &= ~flags;
++}
++
++static inline WorldCursorNames* CursorNames()
++{
++    return world_cursor_names;
++}
++
++static inline ScreenTerrainGrid* TerrainGrid()
++{
++    return screen_terrain_grid;
++}
++
++static inline WindowDeactivationState* Deactivation()
++{
++    return window_deactivation_state;
++}
++
++static inline void UpdateTile(const ScreenPoint& tile, unsigned char flag)
++{
++    CursorNames()->UpdateTile(tile.x, tile.y, flag);
++}
++
+ // FUNCTION: BEACHLIFE 0x00422c50
+ void VariableBuildingStatus::SetFootprint(ScreenPoint origin, unsigned int enabled, unsigned int stage, unsigned int id)
+ {
+     WorldBuildingEntity* entity = variable_world->FindObject(id)->AsBuilding();
+     VariableBuilding* building = entity->building_60;
+-    unsigned int rotation = entity->keyline_state_44->word_18;
+-    ScreenTerrainGrid* grid = screen_terrain_grid;
++    ScreenTerrainGrid* grid = TerrainGrid();
++    VariableKeylineState* keyline = entity->keyline_state_44;
++    unsigned int rotation = keyline->word_18;
+     ScreenPoint row_start = origin;
++    ScreenPoint tile;
++    tile = origin;
+     unsigned int path;
+     if (building->count_d8c)
+-        path = static_cast<unsigned int*>(building->data_d90)[static_cast<unsigned int>(std::rand()) % building->count_d8c];
++        path = static_cast<unsigned int*>(building->data_d90)[static_cast<unsigned int>(rand()) % building->count_d8c];
+     unsigned int columns = building->footprint_x_1d4 + 2;
+     unsigned int rows = building->footprint_y_1d8 + 2;
+-    bool odd = (rotation & 1) != 0;
+-    if (odd)
++    unsigned int odd = rotation & 1;
++    if (odd == 1)
+     {
+         unsigned int temporary = columns;
+         columns = rows;
+@@ -34,16 +78,21 @@ void VariableBuildingStatus::SetFootprint(ScreenPoint origin, unsigned int enabl
+     int column_direction;
+     int row_direction;
+     grid->BuildingBounds(row_start, rows, columns, &column_direction, &row_direction, rotation);
+-    ScreenPoint tile = row_start;
++    tile = row_start;
+     for (unsigned int row = 0; row < rows; ++row)
+     {
+         for (unsigned int column = 0; column < columns; ++column)
+         {
+-            unsigned int flags = BuildingFootprintCell(grid, tile)->flags_48;
+-            unsigned int index = odd ? column * 25 + row : row * 25 + column;
+-            unsigned int construction = building->footprint_e14[0x9cc / 4 + index];
+-            unsigned int footprint = building->footprint_e14[2 + index];
+-            unsigned int surface = building->footprint_e14[0x1d54 / 4 + index];
++            unsigned int a = column, b = row;
++            if (!(rotation & 1))
++            {
++                a = row;
++                b = column;
++            }
++            unsigned int flags = FootprintFlags(grid, tile.x, tile.y);
++            unsigned int construction = building->footprint_e14[0x9cc / 4 + a * 25 + b];
++            unsigned int footprint = building->footprint_e14[2 + a * 25 + b];
++            unsigned int surface = building->footprint_e14[0x1d54 / 4 + a * 25 + b];
+             if (!enabled)
+             {
+                 if (stage == 2)
+@@ -51,103 +100,94 @@ void VariableBuildingStatus::SetFootprint(ScreenPoint origin, unsigned int enabl
+                     unsigned int path_flags = surface & 0x0f000000;
+                     if (path_flags)
+                     {
+-                        if (BuildingFootprintCell(screen_terrain_grid, tile)->flags_48 & 0x10000000)
++                        if (FootprintFlags(TerrainGrid(), tile.x, tile.y) & 0x10000000)
+                         {
+-                            BuildingFootprintCell(screen_terrain_grid, tile)->flags_48 &= 0xefffff7f;
+-                            world_cursor_names->UpdateTile(tile.x, tile.y, 1);
++                            ClearFlags(FootprintCell(TerrainGrid(), tile), 0x10000080);
++                            UpdateTile(tile, 1);
+                         }
+-                        BuildingFootprintCell(screen_terrain_grid, tile)->flags_48 &= 0xf0ffffff;
+-                        world_cursor_names->UpdateTile(tile.x, tile.y, 0);
+-                        ScreenTerrainCell* cell = BuildingFootprintCell(screen_terrain_grid, tile);
+-                        if (cell->ObjectCount())
++                        SetFlags(FootprintCell(TerrainGrid(), tile), FootprintFlags(TerrainGrid(), tile.x, tile.y) & 0xf0ffffff);
++                        UpdateTile(tile, 0);
++                        if (FootprintCell(TerrainGrid(), tile)->ObjectCount())
+                         {
+-                            CircularList* objects = BuildingFootprintCell(screen_terrain_grid, tile)->Objects();
++                            CircularList* objects = FootprintCell(TerrainGrid(), tile)->Objects();
+                             TerrainEntityList copied(static_cast<TerrainEntityListBase*>(objects)->GetAllocator());
+                             copied.InsertRange(copied.End(), objects->Begin(), objects->End());
+                             for (CircularListNode* node = copied.head->next; node != copied.head; node = node->next)
+                             {
+-                                VariableEntity* object = static_cast<ScreenTerrainEntityNode*>(node)->entity;
+-                                if (std::strcmp(object->name_06, "Litter") != 0
+-                                    || window_deactivation_state->cleaning_2c->ObjectTask(object->id_28) == 5)
++                                VariableEntity* entity = static_cast<ScreenTerrainEntityNode*>(node)->entity;
++                                if (strcmp(entity->name_06, "Litter") != 0
++                                    || Deactivation()->cleaning_2c->ObjectTask(entity->id_28) == 5)
+                                     continue;
+-                                ScreenModeCommand command;
+-                                command.words[0] = object->id_28;
+-                                command.words[1] = object->id_28;
+-                                command.words[2] = 3;
+-                                command.words[3] = 0;
+-                                command.words[4] = 3;
++                                ScreenModeCommand command(entity->id_28, entity->id_28, 3, 0, 3);
+                                 screen_mode_commands->QueueCommand(&command);
+-                                object->inactive_04 = 1;
+-                                ScreenModeCommand broadcast;
+-                                broadcast.words[0] = object->id_28;
+-                                broadcast.words[1] = -1;
+-                                broadcast.words[2] = 0x2c;
+-                                broadcast.words[3] = 0;
+-                                broadcast.words[4] = 0;
+-                                command = broadcast;
+-                                window_deactivation_state->BroadcastToType(&command, 11);
++                                VariableEntity* litter = entity;
++                                litter->inactive_04 = 1;
++                                command = ScreenModeCommand(entity->id_28, -1, 0x2c, 0, 0);
++                                Deactivation()->BroadcastToType(&command, 11);
+                             }
+                         }
+                     }
+                     if (footprint && footprint != 0x200)
+                     {
+-                        BuildingFootprintCell(grid, tile)->flags_48 |= 0x10;
++                        AddFlags(FootprintCell(grid, tile), 0x10);
+                         if (!(footprint & 0x08000000))
+                         {
+-                            BuildingFootprintCell(grid, tile)->flags_48 &= 0x7fffffff;
+-                            BuildingFootprintCell(grid, tile)->flags_48 &= 0xbfffffff;
+-                            BuildingFootprintCell(grid, tile)->flags_48 &= 0xdfffffff;
++                            ClearFlags(FootprintCell(grid, tile), 0x80000000);
++                            ClearFlags(FootprintCell(grid, tile), 0x40000000);
++                            ClearFlags(FootprintCell(grid, tile), 0x20000000);
+                         }
+                     }
+-                    unsigned int depth = building->footprint_e14[0x1390 / 4 + index];
+-                    if (depth)
+-                        BuildingFootprintCell(grid, tile)->depth_50 = static_cast<unsigned short>(depth);
++                    const unsigned int* depth = &building->footprint_e14[0x1390 / 4 + a * 25 + b];
++                    if (*depth)
++                        FootprintCell(grid, tile)->depth_50 = static_cast<unsigned short>(*depth);
+                     if (construction & 0x80000000)
+-                        BuildingFootprintCell(grid, tile)->flags_48 |= 0x80000000;
++                        AddFlags(FootprintCell(grid, tile), 0x80000000);
+                     if (construction & 0x40000000)
+-                        BuildingFootprintCell(grid, tile)->flags_48 |= 0x40000000;
++                        AddFlags(FootprintCell(grid, tile), 0x40000000);
+                     if ((footprint & 0x200) && (flags & 1))
+                     {
+-                        BuildingFootprintCell(grid, tile)->flags_48 |= 0x80000000;
+-                        BuildingFootprintCell(grid, tile)->flags_48 |= 0x10000080;
+-                        world_cursor_names->UpdateTile(tile.x, tile.y, 0);
++                        AddFlags(FootprintCell(grid, tile), 0x80000000);
++                        AddFlags(FootprintCell(grid, tile), 0x10000080);
++                        UpdateTile(tile, 0);
+                     }
+                     if (construction & 0x80000000)
+                     {
+                         if ((flags & 1) && surface != 1)
+                         {
+-                            BuildingFootprintCell(grid, tile)->flags_48 |= 0x10000080;
+-                            world_cursor_names->UpdateTile(tile.x, tile.y, 0);
++                            AddFlags(FootprintCell(grid, tile), 0x10000080);
++                            UpdateTile(tile, 0);
+                         }
+                         else
+-                            BuildingFootprintCell(grid, tile)->flags_48 |= 0x80;
++                            AddFlags(FootprintCell(grid, tile), 0x80);
+                     }
+                     if (path_flags && !(flags & 2))
+                     {
+-                        world_cursor_names->SetTilePath(tile.x, tile.y, path);
+-                        world_cursor_names->UpdateTile(tile.x, tile.y, 0);
++                        CursorNames()->SetTilePath(tile.x, tile.y, path);
++                        UpdateTile(tile, 0);
+                     }
+                     if (surface == 1)
+                     {
+-                        BuildingFootprintCell(grid, tile)->flags_48 |= 0x10;
+-                        BuildingFootprintCell(grid, tile)->flags_48 &= 0x7fffffff;
++                        AddFlags(FootprintCell(grid, tile), 0x10);
++                        ClearFlags(FootprintCell(grid, tile), 0x80000000);
+                     }
+                 }
+             }
+             else if (stage == 2)
+             {
+                 if (construction & 0x800)
+-                    BuildingFootprintCell(grid, tile)->flags_48 |= 0x800;
++                    AddFlags(FootprintCell(grid, tile), 0x800);
+             }
+             else if (surface == 1)
+             {
+-                BuildingFootprintCell(grid, tile)->flags_48 &= ~0x10u;
+-                if (BuildingFootprintCell(grid, tile)->flags_48 & 3)
+-                    BuildingFootprintCell(grid, tile)->flags_48 |= 0x80000000;
++                ClearFlags(FootprintCell(grid, tile), 0x10);
++                ScreenTerrainCell* cell = FootprintCell(grid, tile);
++                if (static_cast<unsigned char>(cell->flags_48) & 3)
++                    AddFlags(cell, 0x80000000);
+             }
+             grid->Step(tile, column_direction, &tile);
+         }
+-        tile = row_start;
++        tile.x = row_start.x;
++        tile.y = row_start.y;
+         grid->Step(tile, row_direction, &tile);
+         row_start = tile;
+     }
+@@ -178,7 +218,7 @@ void VariableBuildingStatus::UpdateConstructionFootprint(unsigned int id)
+             placement.enabled = 1;
+             placement.tile.x = task->values_08[task->count_0c * 4 + 1];
+             placement.tile.y = task->values_08[task->count_0c * 4 + 2];
+-            unsigned int flags = BuildingFootprintCell(screen_terrain_grid, placement.tile)->flags_48;
++            unsigned int flags = FootprintCell(screen_terrain_grid, placement.tile)->flags_48;
+             if (flags & 1 || flags & 2)
+                 return;
+             char number[20];
+@@ -202,10 +242,10 @@ void VariableBuildingStatus::UpdateConstructionFootprint(unsigned int id)
+ 
+ static inline void ReserveFootprintTile(const ScreenPoint& tile)
+ {
+-    BuildingFootprintCell(screen_terrain_grid, tile)->flags_48 |= 0x10;
+-    BuildingFootprintCell(screen_terrain_grid, tile)->flags_48 &= ~0x80000000u;
+-    if (BuildingFootprintCell(screen_terrain_grid, tile)->flags_48 & 1)
+-        BuildingFootprintCell(screen_terrain_grid, tile)->flags_48 |= 0x80;
++    FootprintCell(screen_terrain_grid, tile)->flags_48 |= 0x10;
++    FootprintCell(screen_terrain_grid, tile)->flags_48 &= ~0x80000000u;
++    if (FootprintCell(screen_terrain_grid, tile)->flags_48 & 1)
++        FootprintCell(screen_terrain_grid, tile)->flags_48 |= 0x80;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x004235f0
+@@ -256,7 +296,7 @@ void VariableBuildingStatus::PrepareConstruction(unsigned int id)
+     position.z = 0.0f;
+     ScreenPoint staff_tile = CurrentScreenTerrain()->WorldToTile(position);
+     {
+-        ScreenTerrainCell* cell = BuildingFootprintCell(screen_terrain_grid, staff_tile);
++        ScreenTerrainCell* cell = FootprintCell(screen_terrain_grid, staff_tile);
+         cell->flags_48 |= 0x80000080;
+     }
+     if (!building->footprint_e14)
+@@ -267,7 +307,7 @@ void VariableBuildingStatus::PrepareConstruction(unsigned int id)
+         for (unsigned int i6 = 0; i6 < rows + 1; ++i6)
+         {
+             screen_terrain_grid->Step(border, 6, &border);
+-            ScreenTerrainCell* cell = BuildingFootprintCell(screen_terrain_grid, border);
++            ScreenTerrainCell* cell = FootprintCell(screen_terrain_grid, border);
+             if (static_cast<unsigned char>(cell->flags_48) & 1)
+             {
+                 cell->flags_48 |= 0x10000080;
+@@ -277,7 +317,7 @@ void VariableBuildingStatus::PrepareConstruction(unsigned int id)
+         for (unsigned int i0 = 0; i0 < columns + 1; ++i0)
+         {
+             screen_terrain_grid->Step(border, 0, &border);
+-            ScreenTerrainCell* cell = BuildingFootprintCell(screen_terrain_grid, border);
++            ScreenTerrainCell* cell = FootprintCell(screen_terrain_grid, border);
+             if (static_cast<unsigned char>(cell->flags_48) & 1)
+             {
+                 cell->flags_48 |= 0x10000080;
+@@ -287,7 +327,7 @@ void VariableBuildingStatus::PrepareConstruction(unsigned int id)
+         for (unsigned int i2 = 0; i2 < rows + 1; ++i2)
+         {
+             screen_terrain_grid->Step(border, 2, &border);
+-            ScreenTerrainCell* cell = BuildingFootprintCell(screen_terrain_grid, border);
++            ScreenTerrainCell* cell = FootprintCell(screen_terrain_grid, border);
+             if (static_cast<unsigned char>(cell->flags_48) & 1)
+             {
+                 cell->flags_48 |= 0x10000080;
+@@ -297,7 +337,7 @@ void VariableBuildingStatus::PrepareConstruction(unsigned int id)
+         for (unsigned int i4 = 0; i4 < columns + 1; ++i4)
+         {
+             screen_terrain_grid->Step(border, 4, &border);
+-            ScreenTerrainCell* cell = BuildingFootprintCell(screen_terrain_grid, border);
++            ScreenTerrainCell* cell = FootprintCell(screen_terrain_grid, border);
+             if (static_cast<unsigned char>(cell->flags_48) & 1)
+             {
+                 cell->flags_48 |= 0x10000080;
+diff --git a/src/startup_building_reassign_builders.cpp b/src/startup_building_reassign_builders.cpp
+index a2019786f63512c2ab3c1457f15db812d437e377..ce4b4a09ec10db64bfa0d5ca5e26a299cdc294d4 100644
+--- a/src/startup_building_reassign_builders.cpp
++++ b/src/startup_building_reassign_builders.cpp
+@@ -18,42 +18,60 @@ bool WorldStaffEntity::IsOnDuty()
+     return false;
+ }
+ 
+-static void NotifyBuilderAssignment(BuildingStatusWorker* worker, BuildingStatusEntry* entry)
+-{
+-    ScreenModeCommand command;
+-    command.words[0] = worker->id_00;
+-    command.words[1] = worker->id_00;
+-    command.words[2] = entry->byte_28 ? 0x28 : 0x2e;
+-    command.words[3] = 0;
+-    command.words[4] = worker->word_0c;
+-    screen_mode_commands->QueueCommand(&command);
+-}
+-
+-static bool BuildingHasBuilderCapacity(BuildingStatusEntry* entry)
++static inline bool HasBuilderCapacity(BuildingStatusEntry* entry)
+ {
+     VariableBuilding* building = variable_world->FindObject(entry->id_00)->AsBuilding()->building_60;
+     float limit = building->build_time_d94;
+     return static_cast<double>(static_cast<unsigned int>(entry->word_04)) < limit || std::isnan(limit);
+ }
+ 
++static inline void ReleaseSlot(BuildingStatusEntry* entry, WorldBuilderEntity* builder)
++{
++    --entry->word_04;
++    for (int slot = 0; slot < 10; ++slot)
++    {
++        if (builder->builder_index_7f0 == static_cast<unsigned int>(entry->indices_54[slot]))
++        {
++            entry->indices_54[slot] = -1;
++            break;
++        }
++    }
++}
++
++static inline void CancelBuilder(VariableBuildingStatus* status, unsigned int id)
++{
++    WorldBuilderEntity* builder = variable_world->FindObject(id)->AsBuilder();
++    for (unsigned int index = 0; index < status->worker_count_3f0; ++index)
++    {
++        if (status->workers_08[index].id_00 == static_cast<int>(id))
++        {
++            BuildingStatusEntry* entry = status->FindTask(status->workers_08[index].word_0c);
++            if (entry)
++                ReleaseSlot(entry, builder);
++            status->FinishBuilderTask(id);
++        }
++    }
++}
++
+ // FUNCTION: BEACHLIFE 0x004217b0
+ void VariableBuildingStatus::ReassignBuilders()
+ {
+-    unsigned int available = 0;
++    unsigned int shortage = 0;
+     bool missing_home = false;
++    unsigned int available = 0;
+     for (unsigned int index = 0; index < worker_count_3f0; ++index)
+     {
+-        BuildingStatusWorker& worker = workers_08[index];
+-        WorldBuilderEntity* builder = variable_world->FindObject(worker.id_00)->AsBuilder();
+-        VariableEntity* home = variable_world->FindObject(builder->home_id_100);
++        WorldBuilderEntity* builder = variable_world->FindObject(workers_08[index].id_00)->AsBuilder();
++        unsigned int home_id = builder->home_id_100;
++        VariableEntity* home = variable_world->FindObject(home_id);
+         if (home)
+         {
+-            worker.word_04 = 1;
+-            if (builder->IsOnDuty() && home->FlagAt00460370() && builder->words_794[2] == 0
+-                && !worker.flag_10 && builder->state_3c != 0x83)
++            workers_08[index].word_04 = 1;
++            if (builder->IsOnDuty() && home->FlagAt00460370() && builder->words_794[2] == 0 && !workers_08[index].flag_10
++                && builder->state_3c != 0x83)
+             {
++                workers_08[index].word_04 = 0;
+                 ++available;
+-                worker.word_04 = 0;
+             }
+         }
+         else
+@@ -61,116 +79,106 @@ void VariableBuildingStatus::ReassignBuilders()
+     }
+     if (missing_home)
+         return;
+-    if (!word_04)
+-    {
+-        for (unsigned int index = 0; index < worker_count_3f0; ++index)
+-            workers_08[index].word_0c = -1;
+-        return;
+-    }
+-    unsigned int target = available / static_cast<unsigned int>(word_04);
+-    if (target < 1)
+-        target = 1;
+-    unsigned int remainder = available % static_cast<unsigned int>(word_04);
+-    unsigned int shortage = 0;
+-    for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
++    if (word_04)
+     {
+-        BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
+-        if (!entry->byte_2b && static_cast<unsigned int>(entry->word_04) < target)
+-            shortage += target - entry->word_04;
+-    }
+-    if (static_cast<int>(remainder) > 1)
+-        ++shortage;
+-    for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
+-    {
+-        BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
+-        if (entry->byte_2b || target >= static_cast<unsigned int>(entry->word_04))
+-            continue;
+-        unsigned int excess = entry->word_04 - target;
+-        for (unsigned int index = 0; index < worker_count_3f0 && excess && shortage; ++index)
++        unsigned int target = available / word_04;
++        if (target < 1)
++            target = 1;
++        int remainder = available % word_04;
++        for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
+         {
+-            BuildingStatusWorker& worker = workers_08[index];
+-            if (worker.word_0c == entry->id_00 && !worker.word_04 && !worker.flag_10)
++            BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
++            if (!entry->byte_2b && static_cast<unsigned int>(entry->word_04) < target)
++                shortage += target - entry->word_04;
++        }
++        if (remainder > 1)
++            ++shortage;
++        for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
++        {
++            BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
++            if (!entry->byte_2b && target < static_cast<unsigned int>(entry->word_04))
+             {
++                unsigned int excess = entry->word_04 - target;
++                for (unsigned int index = 0; index < worker_count_3f0 && excess && shortage; ++index)
+                 {
+-                    unsigned int cancelled_id = worker.id_00;
+-                    WorldBuilderEntity* builder = variable_world->FindObject(cancelled_id)->AsBuilder();
+-                    for (unsigned int index = 0; index < worker_count_3f0; ++index)
++                    if (workers_08[index].word_0c == static_cast<int>(entry->id_00) && !workers_08[index].word_04
++                        && !workers_08[index].flag_10)
+                     {
+-                        if (workers_08[index].id_00 != cancelled_id)
+-                            continue;
+-                        BuildingStatusEntry* entry = FindTask(workers_08[index].word_0c);
+-                        if (entry)
+-                        {
+-                            --entry->word_04;
+-                            for (int slot = 0; slot < 10; ++slot)
+-                            {
+-                                if (entry->indices_54[slot] == builder->builder_index_7f0)
+-                                {
+-                                    entry->indices_54[slot] = -1;
+-                                    break;
+-                                }
+-                            }
+-                        }
+-                        FinishBuilderTask(cancelled_id);
++                        CancelBuilder(this, workers_08[index].id_00);
++                        --excess;
++                        --shortage;
+                     }
+                 }
+-                --excess;
+-                --shortage;
+             }
+         }
+-    }
+-    for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
+-    {
+-        BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
+-        if (entry->byte_2b || target <= static_cast<unsigned int>(entry->word_04))
+-            continue;
+-        unsigned int needed = target - entry->word_04;
+-        for (unsigned int index = 0; index < worker_count_3f0 && needed; ++index)
++        for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
+         {
+-            BuildingStatusWorker& worker = workers_08[index];
+-            if (worker.word_0c == -1 && !worker.word_04 && !worker.flag_10
+-                && BuildingHasBuilderCapacity(entry) && (entry->byte_28 || entry->byte_29))
++            BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
++            if (!entry->byte_2b && target > static_cast<unsigned int>(entry->word_04))
+             {
+-                worker.word_0c = entry->id_00;
+-                ++entry->word_04;
+-                --needed;
+-                NotifyBuilderAssignment(&worker, entry);
++                unsigned int needed = target - entry->word_04;
++                for (unsigned int index = 0; index < worker_count_3f0 && needed; ++index)
++                {
++                    if (workers_08[index].word_0c == -1 && !workers_08[index].word_04 && !workers_08[index].flag_10
++                        && HasBuilderCapacity(entry) && (entry->byte_28 || entry->byte_29))
++                    {
++                        workers_08[index].word_0c = entry->id_00;
++                        ++entry->word_04;
++                        --needed;
++                        ScreenModeCommand command;
++                        if (entry->byte_28)
++                            command = ScreenModeCommand(workers_08[index].id_00, workers_08[index].id_00, 0x28, 0, workers_08[index].word_0c);
++                        else
++                            command = ScreenModeCommand(workers_08[index].id_00, workers_08[index].id_00, 0x2e, 0, workers_08[index].word_0c);
++                        screen_mode_commands->QueueCommand(&command);
++                    }
++                }
+             }
+         }
+-    }
+-    unsigned int idle = 0;
+-    for (unsigned int index = 0; index < worker_count_3f0; ++index)
+-    {
+-        BuildingStatusWorker& worker = workers_08[index];
+-        WorldStaffEntity* builder = variable_world->FindObject(worker.id_00)->AsStaff();
+-        variable_world->FindObject(builder->home_id_100);
+-        if (!worker.word_04 && worker.word_0c == -1)
+-            ++idle;
+-    }
+-    unsigned int extra = static_cast<int>(std::ceil(static_cast<double>(static_cast<int>(idle)) / word_04));
+-    if (!extra)
+-        return;
+-    for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
+-    {
+-        BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
+-        if (entry->byte_2b || target + extra <= static_cast<unsigned int>(entry->word_04))
+-            continue;
+-        unsigned int needed = target - entry->word_04;
+-        if (idle)
+-            needed += extra;
+-        if (!BuildingHasBuilderCapacity(entry))
+-            continue;
+-        for (unsigned int index = 0; index < worker_count_3f0 && needed; ++index)
++        int idle = 0;
++        for (unsigned int index = 0; index < worker_count_3f0; ++index)
++        {
++            WorldStaffEntity* builder = variable_world->FindObject(workers_08[index].id_00)->AsStaff();
++            variable_world->FindObject(builder->home_id_100);
++            if (!workers_08[index].word_04 && workers_08[index].word_0c == -1)
++                ++idle;
++        }
++        unsigned int extra = static_cast<int>(std::ceil(static_cast<double>(idle) / word_04));
++        if (!extra)
++            return;
++        for (CircularListNode* node = head_00->next; node != head_00; node = node->next)
+         {
+-            BuildingStatusWorker& worker = workers_08[index];
+-            if (worker.word_0c == -1 && !worker.word_04)
++            BuildingStatusEntry* entry = static_cast<BuildingStatusNode*>(node)->entry;
++            if (!entry->byte_2b && target + extra > static_cast<unsigned int>(entry->word_04))
+             {
+-                worker.word_0c = entry->id_00;
+-                ++entry->word_04;
+-                --needed;
+-                --idle;
+-                NotifyBuilderAssignment(&worker, entry);
++                unsigned int needed = target - entry->word_04;
++                if (idle)
++                    needed += extra;
++                if (HasBuilderCapacity(entry))
++                {
++                    for (unsigned int index = 0; index < worker_count_3f0 && needed; ++index)
++                    {
++                        if (workers_08[index].word_0c == -1 && !workers_08[index].word_04)
++                        {
++                            workers_08[index].word_0c = entry->id_00;
++                            ++entry->word_04;
++                            --needed;
++                            --idle;
++                            ScreenModeCommand command;
++                            if (entry->byte_28)
++                                command = ScreenModeCommand(workers_08[index].id_00, workers_08[index].id_00, 0x28, 0, workers_08[index].word_0c);
++                            else
++                                command = ScreenModeCommand(workers_08[index].id_00, workers_08[index].id_00, 0x2e, 0, workers_08[index].word_0c);
++                            screen_mode_commands->QueueCommand(&command);
++                        }
++                    }
++                }
+             }
+         }
+     }
++    else
++    {
++        for (unsigned int index = 0; index < worker_count_3f0; ++index)
++            workers_08[index].word_0c = -1;
++    }
+ }
+diff --git a/src/startup_world_building_draw.cpp b/src/startup_world_building_draw.cpp
+index d7ad75171a40b64f3d64a2abe7a68c26b81a293e..09a52d7db30d3e54981aeb6624a8a4689dab0149 100644
+--- a/src/startup_world_building_draw.cpp
++++ b/src/startup_world_building_draw.cpp
+@@ -32,46 +32,47 @@ static void BuildingSelectFrame(ScreenDialogResource* resource, unsigned int fra
+ void WorldBuildingEntity::Unknown3c()
+ {
+     unsigned int rotation = keyline_state_44->word_18;
+-    unsigned int width = building_60->footprint_x_1d4;
+     unsigned int height = building_60->footprint_y_1d8;
++    unsigned int width = building_60->footprint_x_1d4;
+     keyline_state_44->CurrentFrameValue();
+-    if (rotation & 1)
++    if ((rotation & 1) == 1)
+     {
+         unsigned int swap = width;
+         width = height;
+         height = swap;
+     }
+-    ScreenWorldPosition position = { position_30.x, position_30.y, position_30.z };
+     if (flag_ca && !BuildingValuePresent(window_deactivation_state->building_status_48->ValueAt004224a0(id_28)))
+     {
+-        SetupScreenBounds(position);
++        SetupScreenBounds(position_30);
+         BuildingSelectFrame(keyline_state_44, 0);
+-        keyline_state_44->BurnBuildingFootprint(&position, width, height);
++        keyline_state_44->BurnBuildingFootprint(&position_30, width, height);
+         flag_ca = 0;
+-        keyline_state_44->DrawBuilding(&position, width, height, 0);
++        keyline_state_44->DrawBuilding(&position_30, width, height, 0);
+     }
+-    if (BuildingValuePresent(window_deactivation_state->building_status_48->ValueAt004224a0(id_28)))
++    float construction = window_deactivation_state->building_status_48->ValueAt004224a0(id_28);
++    if (BuildingValuePresent(construction))
+     {
+         float progress = window_deactivation_state->building_status_48->ConstructionProgress(id_28);
+         if (building_60->flag_cc0)
+         {
+             resource_160->SelectVariant(keyline_state_44->word_18);
+             int back_height = resource_160->SelectedFrame()->height_10;
+-            int front_height = keyline_state_44->SelectedFrame()->height_10;
+-            if (back_height > front_height)
++            ScreenDialogResourceFrame* front_frame = keyline_state_44->SelectedFrame();
++            if (back_height > front_frame->height_10)
+             {
+-                resource_160->DrawBuildingProgress(&position, width, height, static_cast<float>(static_cast<long double>(front_height) / back_height * progress), 0);
+-                keyline_state_44->DrawBuildingProgress(&position, width, height, progress, 1);
++                long double ratio = static_cast<long double>(front_frame->height_10) / back_height;
++                resource_160->DrawBuildingProgress(&position_30, width, height, static_cast<float>(ratio * progress), 0);
++                keyline_state_44->DrawBuildingProgress(&position_30, width, height, progress, 1);
+             }
+             else
+             {
+-                float ratio = static_cast<float>(static_cast<long double>(back_height) / front_height);
+-                resource_160->DrawBuildingProgress(&position, width, height, progress, 0);
+-                keyline_state_44->DrawBuildingProgress(&position, width, height, static_cast<float>(static_cast<long double>(ratio) * progress), 1);
++                float ratio = static_cast<float>(static_cast<long double>(back_height) / front_frame->height_10);
++                resource_160->DrawBuildingProgress(&position_30, width, height, progress, 0);
++                keyline_state_44->DrawBuildingProgress(&position_30, width, height, static_cast<float>(static_cast<long double>(ratio) * progress), 1);
+             }
+         }
+         else
+-            keyline_state_44->DrawBuildingProgress(&position, width, height, progress, 1);
++            keyline_state_44->DrawBuildingProgress(&position_30, width, height, progress, 1);
+     }
+     else if (BuildingValuePresent(window_deactivation_state->building_status_48->ValueAt00422430(id_28)))
+     {
+@@ -80,28 +81,28 @@ void WorldBuildingEntity::Unknown3c()
+         {
+             resource_160->SelectVariant(keyline_state_44->word_18);
+             int back_height = resource_160->SelectedFrame()->height_10;
+-            int front_height = keyline_state_44->SelectedFrame()->height_10;
+-            if (back_height > front_height)
++            ScreenDialogResourceFrame* front_frame = keyline_state_44->SelectedFrame();
++            if (back_height > front_frame->height_10)
+             {
+-                float ratio = static_cast<float>(static_cast<long double>(back_height) / front_height);
++                float ratio = static_cast<float>(static_cast<long double>(back_height) / front_frame->height_10);
+                 float remaining = static_cast<float>(1.0L - progress);
+-                resource_160->DrawBuildingProgress(&position, width, height, remaining, 0);
+-                keyline_state_44->DrawBuildingProgress(&position, width, height, static_cast<float>(static_cast<long double>(remaining) * ratio), 1);
++                resource_160->DrawBuildingProgress(&position_30, width, height, remaining, 0);
++                keyline_state_44->DrawBuildingProgress(&position_30, width, height, static_cast<float>(static_cast<long double>(remaining) * ratio), 1);
+             }
+             else
+             {
+-                long double ratio = static_cast<long double>(front_height) / back_height;
++                long double ratio = static_cast<long double>(front_frame->height_10) / back_height;
+                 float remaining = static_cast<float>(1.0L - progress);
+-                resource_160->DrawBuildingProgress(&position, width, height, static_cast<float>(remaining * ratio), 0);
+-                keyline_state_44->DrawBuildingProgress(&position, width, height, remaining, 1);
++                resource_160->DrawBuildingProgress(&position_30, width, height, static_cast<float>(remaining * ratio), 0);
++                keyline_state_44->DrawBuildingProgress(&position_30, width, height, remaining, 1);
+             }
+         }
+         else
+-            keyline_state_44->DrawBuildingProgress(&position, width, height, static_cast<float>(1.0L - progress - 0.0001f), 1);
++            keyline_state_44->DrawBuildingProgress(&position_30, width, height, static_cast<float>(1.0L - progress - 0.0001f), 1);
+     }
+     else if (burn_limbo_3ec)
+     {
+-        keyline_state_44->DrawBuilding(&position, width, height, 0);
++        keyline_state_44->DrawBuilding(&position_30, width, height, 0);
+         float limbo_time;
+         memcpy(&limbo_time, &word_410, sizeof(limbo_time));
+         if (window_deactivation_state->clock_158 > limbo_time)
+@@ -111,7 +112,7 @@ void WorldBuildingEntity::Unknown3c()
+             word_410 = 0;
+         }
+     }
+-    ScreenPoint screen = overlay_map->WorldToScreen(position);
++    ScreenPoint screen = overlay_map->WorldToScreen(position_30);
+     if (!BuildingValuePresent(window_deactivation_state->building_status_48->ValueAt004224a0(id_28))
+         && !BuildingValuePresent(window_deactivation_state->building_status_48->ValueAt00422430(id_28)))
+     {
+@@ -119,10 +120,10 @@ void WorldBuildingEntity::Unknown3c()
+         {
+             if (light_frame_41c != -1)
+             {
+-                float time = window_deactivation_state->render_value_160;
++                float render = window_deactivation_state->render_value_160;
+                 float previous = window_deactivation_state->value_164;
+-                if ((time >= value_180 && !(previous >= value_180))
+-                    || (time >= value_184 && !(previous >= value_184)))
++                if ((render >= value_180 && !(previous >= value_180))
++                    || (render >= value_184 && !(previous >= value_184)))
+                 {
+                     screen_request_renderer->rectangle_suppressed_4d = 1;
+                     screen_request_renderer->word_50 = 0;
+@@ -131,31 +132,38 @@ void WorldBuildingEntity::Unknown3c()
+             unsigned char* light = screen_request_renderer->buffer_130;
+             if (screen_request_renderer->clip_mode_54 != 2)
+                 DrawLighting(light);
+-            float time = window_deactivation_state->render_value_160;
+-            if (building_state_19c == 0 && (time >= value_180 || !(time > value_184)) && light_frame_41c != -1)
++            if (building_state_19c == 0
++                && (window_deactivation_state->render_value_160 >= value_180 || !(window_deactivation_state->render_value_160 > value_184))
++                && light_frame_41c != -1)
+             {
+                 if (screen_request_renderer->flag_4c)
+                 {
+                     BuildingSelectFrame(keyline_state_44, light_frame_41c);
+                     int offset_x = keyline_state_44->CurrentFrameValue();
+-                    int offset_y = keyline_state_44->SelectedFrame()->word_14;
+-                    ScreenPoint light_position = overlay_map->WorldToScreen(position);
++                    short offset_y = keyline_state_44->SelectedFrame()->word_14;
++                    ScreenPoint light_position = overlay_map->WorldToScreen(position_30);
++                    int left = 0;
++                    int top = 0;
+                     light_position.x += offset_x;
+                     light_position.y += offset_y;
+-                    int left = 0, top = 0;
+                     int right = keyline_state_44->SelectedFrame()->width_0e;
+                     int bottom = keyline_state_44->SelectedFrame()->height_10;
+                     if (screen_request_renderer->ClipRectangle(light_position.x, light_position.y, left, top, right, bottom))
+                     {
+                         ScreenDialogResource* resource = keyline_state_44;
+                         unsigned short* pixels = screen_request_renderer->pixels_1c;
+-                        const unsigned char* data = resource->SelectedFrame()->SelectData(resource->word_14, resource->word_18);
++                        ScreenDialogResourceFrame* selected = resource->SelectedFrame();
++                        int row = resource->word_18;
++                        int column = resource->word_14;
++                        const unsigned char* data = selected->SelectData(column, row);
+                         ScreenDialogResourceFrame* frame = resource->SelectedFrame();
+-                        ScreenRequestRenderer* renderer = screen_request_renderer;
+-                        if (renderer->clip_mode_54 == 0 || renderer->clip_mode_54 == 1)
+-                            ResourceLightRaster(light, data, pixels, renderer->width, light_position.x, light_position.y, frame->width_0e, frame->height_10, left, top, right, bottom);
+-                        else if (renderer->clip_mode_54 == 2)
+-                            ResourceLightRasterHalf(light, data, pixels, renderer->width, light_position.x, light_position.y, frame->width_0e, frame->height_10, left, top, right, bottom);
++                        int width = frame->width_0e;
++                        int height = frame->height_10;
++                        unsigned int stride = screen_request_renderer->width;
++                        if (screen_request_renderer->clip_mode_54 == 1 || screen_request_renderer->clip_mode_54 == 0)
++                            ResourceLightRaster(light, data, pixels, stride, light_position.x, light_position.y, width, height, left, top, right, bottom);
++                        else if (screen_request_renderer->clip_mode_54 == 2)
++                            ResourceLightRasterHalf(light, data, pixels, stride, light_position.x, light_position.y, width, height, left, top, right, bottom);
+                     }
+                     BuildingSelectFrame(keyline_state_44, 0);
+                 }
+@@ -165,7 +173,7 @@ void WorldBuildingEntity::Unknown3c()
+                      && !BuildingValuePresent(window_deactivation_state->building_status_48->ValueAt00422430(id_28)))
+             {
+                 BuildingSelectFrame(keyline_state_44, shadow_frame_414);
+-                keyline_state_44->DrawWorld(&position, window_deactivation_state->clock_158);
++                keyline_state_44->DrawWorld(&position_30, window_deactivation_state->clock_158);
+                 BuildingSelectFrame(keyline_state_44, 0);
+             }
+         }
+@@ -174,31 +182,39 @@ void WorldBuildingEntity::Unknown3c()
+         for (unsigned int i = 0; i < building_60->resource_count_380; ++i)
+         {
+             unsigned int variant = keyline_state_44->word_18;
+-            VariableBuilding::Resource& definition = building_60->resources_384[i];
+-            int x = screen.x + definition.offset_x_100[variant];
+-            int y = screen.y + definition.offset_y_110[variant];
+-            ScreenDialogResource* resource = resources_140[i];
+-            if (resource->record->format_18 == 12)
++            int x = screen.x + building_60->resources_384[i].offset_x_100[variant];
++            int y = screen.y + building_60->resources_384[i].offset_y_110[variant];
++            if (resources_140[i]->record->format_18 == 12)
+             {
+-                float time = definition.animate_closed_120 ? window_deactivation_state->clock_158 : construction_time_454;
+-                resource->DrawWorld(&position, time);
++                if (building_60->resources_384[i].animate_closed_120)
++                    resources_140[i]->DrawWorld(&position_30, window_deactivation_state->clock_158);
++                else
++                    resources_140[i]->DrawWorld(&position_30, construction_time_454);
+             }
+             else
+             {
+                 int offset = 0;
+-                if (variant == 0 || variant == 2)
+-                    offset = resource->record->frames[0]->word_12;
+-                else if (variant == 1 || variant == 3)
++                switch (variant)
++                {
++                case 0:
++                case 2:
++                    offset = resources_140[i]->record->frames[0]->word_12;
++                    break;
++                case 1:
++                case 3:
+                 {
+                     ScreenDialogResourceFrame* frame = keyline_state_44->record->frames[0];
+-                    offset = resource->record->frames[0]->word_12 - frame->word_12 * 2 - frame->width_0e;
++                    offset = resources_140[i]->record->frames[0]->word_12 - frame->word_12 * 2 - frame->width_0e;
++                    break;
++                }
+                 }
+                 x += offset;
+-                y += resource->SelectedFrame()->word_14;
+-                unsigned int depth = overlay_map->DepthAt(&position);
+-                float time = building_60->resources_384[i].animate_closed_120 ? window_deactivation_state->clock_158 : construction_time_454;
+-                ScreenDialogResource* target = resources_140[i];
+-                target->Draw(x, y, depth, time);
++                y += resources_140[i]->SelectedFrame()->word_14;
++                unsigned short depth = overlay_map->DepthAt(&position_30);
++                if (building_60->resources_384[i].animate_closed_120)
++                    resources_140[i]->Draw(x, y, depth, window_deactivation_state->clock_158);
++                else
++                    resources_140[i]->Draw(x, y, depth, construction_time_454);
+             }
+         }
+     }
+@@ -207,13 +223,13 @@ void WorldBuildingEntity::Unknown3c()
+         if (word_354 > 30)
+         {
+             ScreenDialogResource* resource = screen_dialog_resources->Find("test_smoke");
+-            resource->DrawWorld(&position, window_deactivation_state->clock_158);
++            resource->DrawWorld(&position_30, window_deactivation_state->clock_158);
+             screen_dialog_resources->Release(resource);
+         }
+         if (word_354 > 20)
+         {
+             ScreenDialogResource* resource = screen_dialog_resources->Find("fly");
+-            resource->DrawWorld(&position, window_deactivation_state->clock_158);
++            resource->DrawWorld(&position_30, window_deactivation_state->clock_158);
+             screen_dialog_resources->Release(resource);
+         }
+     }
+diff --git a/src/startup_world_building_exit.cpp b/src/startup_world_building_exit.cpp
+index 060c3f74e90d67eb3c8ebd390ad53ac219822399..22524e45ff5d7b627dcf57c44db6f878471e0d9b 100644
+--- a/src/startup_world_building_exit.cpp
++++ b/src/startup_world_building_exit.cpp
+@@ -6,65 +6,72 @@
+ #include <new>
+ #include <string.h>
+ 
++static inline void SelectDialogFrame(ScreenDialogResource* resource, unsigned int frame)
++{
++    if (resource->word_10 != frame)
++    {
++        resource->word_10 = frame;
++        resource->word_14 = 0;
++    }
++}
++
+ // FUNCTION: BEACHLIFE 0x00458820
+ bool WorldBuildingEntity::Unknown10()
+ {
+-    if (state_3c != 1)
++    switch (state_3c)
++    {
++    case 0:
+         return true;
+-    if (strcmp(name_06, "BAYWATCH") == 0)
++    case 1:
+     {
+-        ScreenWorldPosition position = { position_30.x, position_30.y, position_30.z };
+-        word_450 = CurrentScreenTerrain()->NearestRouteIndex(position);
+-        unsigned int frame = screen_terrain_grid->RouteEnabled(1, word_450) ? 0 : 1;
+-        ScreenDialogResource* resource = resources_140[0];
+-        if (resource->word_10 != frame)
++        if (strcmp(name_06, "BAYWATCH") == 0)
+         {
+-            resource->word_10 = frame;
+-            resource->word_14 = 0;
++            word_450 = CurrentScreenTerrain()->NearestRouteIndex(position_30);
++            if (screen_terrain_grid->RouteEnabled(1, word_450))
++                SelectDialogFrame(resources_140[0], 0);
++            else
++                SelectDialogFrame(resources_140[0], 1);
+         }
+-    }
+-    InitializeStaff();
+-    InitializeVehicles();
+-    InitializeContents();
+-    if (selection_state_54 == 1)
+-    {
+-        screen_manager->CloseContextScreens(reinterpret_cast<ScreenRequestContext*>(this));
+-        Unknown50(1, 0);
+-    }
+-    if (window_deactivation_state->flag_17c)
+-        window_deactivation_state->building_status_48->CompleteConstruction(id_28);
+-    float use = window_deactivation_state->power_use_3a0;
+-    float output = window_deactivation_state->power_output_3a8;
+-    float capacity = window_deactivation_state->power_capacity_3a4;
+-    ScreenMapPosition entrance = { staff_position_d8.x, staff_position_d8.y };
+-    ScreenMapPosition offset = { value_f0, value_f4 };
+-    building_queue_16c = new (std::nothrow) BuildingGuestQueue(building_60->word_1f8, entrance, offset, id_28);
+-    if (use > output)
+-    {
+-        if ((strcmp(building_60->name_04, "HANDYMAN") == 0 && !(output >= capacity)) || building_60->power_cf4 <= 0)
+-            byte_364 = 0;
+-        else
++        InitializeStaff();
++        InitializeVehicles();
++        InitializeContents();
++        if (selection_state_54 == 1)
++        {
++            screen_manager->CloseContextScreens(reinterpret_cast<ScreenRequestContext*>(this));
++            Unknown50(1, 0);
++        }
++        if (window_deactivation_state->flag_17c)
++            window_deactivation_state->building_status_48->CompleteConstruction(id_28);
++        float use = window_deactivation_state->power_use_3a0;
++        float output = window_deactivation_state->power_output_3a8;
++        float capacity = window_deactivation_state->power_capacity_3a4;
++        ScreenMapPosition entrance = { staff_position_d8.x, staff_position_d8.y };
++        ScreenMapPosition offset = { value_f0, value_f4 };
++        building_queue_16c = new (std::nothrow) BuildingGuestQueue(building_60->word_1f8, entrance, offset, id_28);
++        if (use > output)
+         {
+-            byte_364 = 1;
+-            building_state_19c = 1;
+-            CloseBuildingContents();
+-            building_queue_16c->Clear();
+-            ScreenModeCommand command;
+-            command.words[0] = id_28;
+-            command.words[1] = -1;
+-            command.words[2] = 0x2d;
+-            command.words[3] = 0;
+-            command.words[4] = 0;
+-            window_deactivation_state->BroadcastCommand(&command);
++            if ((strcmp(building_60->name_04, "HANDYMAN") == 0 && !(output >= capacity)) || building_60->power_cf4 <= 0)
++                byte_364 = 0;
++            else
++            {
++                byte_364 = 1;
++                building_state_19c = 1;
++                CloseBuildingContents();
++                building_queue_16c->Clear();
++                ScreenModeCommand command(id_28, -1, 0x2d, 0, 0);
++                window_deactivation_state->BroadcastCommand(&command);
++            }
+         }
++        if (strcmp(name_06, "STAGE") == 0)
++            events_170 = new (std::nothrow) VariableEventSchedule(id_28);
++        if (!window_deactivation_state->flag_17c)
++        {
++            flag_368 = 1;
++            if (building_60->breakdown_chance_cfc)
++                window_deactivation_state->repairs_28->AddInspection(id_28, 0);
++        }
++        break;
+     }
+-    if (strcmp(name_06, "STAGE") == 0)
+-        events_170 = new (std::nothrow) VariableEventSchedule(id_28);
+-    if (!window_deactivation_state->flag_17c)
+-    {
+-        flag_368 = 1;
+-        if (building_60->breakdown_chance_cfc)
+-            window_deactivation_state->repairs_28->AddInspection(id_28, 0);
+     }
+     return true;
+ }
+diff --git a/src/startup_world_building_lighting.cpp b/src/startup_world_building_lighting.cpp
+index 39f1b3b6392fee40a9c3841b94cc8ad8f337aca5..02ad8213a8138e62622116c20524531664feef01 100644
+--- a/src/startup_world_building_lighting.cpp
++++ b/src/startup_world_building_lighting.cpp
+@@ -7,67 +7,94 @@ void ResourceLightMask(unsigned char* light, const unsigned char* source,
+     unsigned int stride, int x, int y, int width, int height,
+     const ScreenRectangle* rectangle); // 0x00408ce0.
+ 
+-// FUNCTION: BEACHLIFE 0x0045f260
+-void WorldBuildingEntity::DrawLighting(unsigned char* light)
++static inline void SelectDialogFrame(ScreenDialogResource* resource, unsigned int frame)
+ {
+-    if (pick_frame_418 != -1 && keyline_state_44->word_10 != static_cast<unsigned int>(pick_frame_418))
++    if (resource->word_10 != frame)
+     {
+-        keyline_state_44->word_10 = pick_frame_418;
+-        keyline_state_44->word_14 = 0;
++        resource->word_10 = frame;
++        resource->word_14 = 0;
+     }
+-    int width = screen_request_renderer->width;
+-    int height = screen_request_renderer->height;
++}
++
++static inline void LightBounds(WorldBuildingEntity* building, int scroll_x, int scroll_y, ScreenRectangle* bounds)
++{
++    ScreenPoint other = overlay_map->WorldToScreen(building->position_30);
++    other.x += scroll_x;
++    other.y += scroll_y;
++    int offset_x = building->keyline_state_44->CurrentFrameValue();
++    other.x += offset_x;
++    other.y += building->keyline_state_44->SelectedFrame()->word_14;
++    bounds->top = other.y;
++    bounds->left = other.x;
++    bounds->bottom = other.y + building->keyline_state_44->SelectedFrame()->height_10;
++    bounds->right = other.x + building->keyline_state_44->SelectedFrame()->width_0e;
++}
++
++// FUNCTION: BEACHLIFE 0x0045f260
++void WorldBuildingEntity::DrawLighting(unsigned char* light)
++{
++    if (pick_frame_418 != -1)
++        SelectDialogFrame(keyline_state_44, pick_frame_418);
+     int scroll_x = overlay_map->scroll_x_c4;
+     int scroll_y = overlay_map->scroll_y_c8;
+-    ScreenWorldPosition position = { position_30.x, position_30.y, position_30.z };
+-    ScreenPoint point = overlay_map->WorldToScreen(position);
++    int width = screen_request_renderer->width;
++    int height = screen_request_renderer->height;
++    ScreenPoint point = overlay_map->WorldToScreen(position_30);
+     point.x += scroll_x;
+     point.y += scroll_y;
+     point.x += keyline_state_44->CurrentFrameValue();
+     point.y += keyline_state_44->SelectedFrame()->word_14;
+-    ScreenRectangle bounds = { point.x, point.y, point.x + keyline_state_44->SelectedFrame()->width_0e, point.y + keyline_state_44->SelectedFrame()->height_10 };
+-    ScreenRectangle viewport = { scroll_x, scroll_y, scroll_x + width, scroll_y + height };
+-    ScreenRectangle intersection;
+-    if (!ScreenRectanglesOverlap(&bounds, &viewport, &intersection))
++    ScreenRectangle bounds;
++    bounds.left = point.x;
++    bounds.top = point.y;
++    bounds.bottom = point.y + keyline_state_44->SelectedFrame()->height_10;
++    bounds.right = point.x + keyline_state_44->SelectedFrame()->width_0e;
++    ScreenRectangle viewport;
++    viewport.left = scroll_x;
++    viewport.top = scroll_y;
++    viewport.right = scroll_x + width;
++    viewport.bottom = scroll_y + height;
++    ScreenRectangle visible;
++    if (!ScreenRectanglesOverlap(&bounds, &viewport, &visible))
+         return;
+     int count = variable_world->buildings_04;
+     VariableEntity** buildings = variable_world->buildings_12120;
+     int index = 0;
+     while (buildings[index] != this && index < count)
+-        ++index;
+-    for (--index; index >= 0; --index)
++        index++;
++    for (int i = index - 1; i >= 0; i--)
+     {
+-        WorldBuildingEntity* building = buildings[index]->AsBuilding();
++        bool lit;
++        WorldBuildingEntity* building = buildings[i]->AsBuilding();
+         int light_frame = building->light_frame_41c;
+-        bool lit = building->building_state_19c == 0
+-                && (window_deactivation_state->render_value_160 >= building->value_180
+-                    || !(window_deactivation_state->render_value_160 > building->value_184));
++        if (building->building_state_19c == 0
++            && (window_deactivation_state->render_value_160 >= building->value_180
++                || !(window_deactivation_state->render_value_160 > building->value_184)))
++            lit = true;
++        else
++            lit = false;
+         if (light_frame == -1 || !lit)
+             continue;
+         unsigned int previous = building->keyline_state_44->word_10;
+-        if (previous != static_cast<unsigned int>(light_frame))
+-        {
+-            building->keyline_state_44->word_10 = light_frame;
+-            building->keyline_state_44->word_14 = 0;
+-        }
+-        ScreenWorldPosition other_position = { building->position_30.x, building->position_30.y, building->position_30.z };
+-        ScreenPoint other = overlay_map->WorldToScreen(other_position);
+-        other.x += scroll_x;
+-        other.y += scroll_y;
+-        other.x += building->keyline_state_44->CurrentFrameValue();
+-        other.y += building->keyline_state_44->SelectedFrame()->word_14;
+-        ScreenRectangle other_bounds = { other.x, other.y, other.x + building->keyline_state_44->SelectedFrame()->width_0e, other.y + building->keyline_state_44->SelectedFrame()->height_10 };
++        SelectDialogFrame(building->keyline_state_44, light_frame);
++        ScreenRectangle other_bounds;
++        LightBounds(building, scroll_x, scroll_y, &other_bounds);
++        ScreenRectangle intersection;
+         if (ScreenRectanglesOverlap(&bounds, &other_bounds, &intersection))
+         {
+-            intersection.left -= point.x;
+-            intersection.right -= point.x;
+             intersection.top -= point.y;
+-            intersection.bottom -= point.y;
++            intersection.bottom = intersection.bottom - point.y;
++            intersection.right = intersection.right - point.x;
++            intersection.left = intersection.left - point.x;
+             int x = intersection.left - scroll_x + point.x;
+             int y = intersection.top - scroll_y + point.y;
+-            if (intersection.right - intersection.left + x < 0
+-                || intersection.bottom - intersection.top + y < 0
+-                || x > width - 1 || y > height - 1)
++            if (intersection.right - intersection.left + x < 0)
++                continue;
++            if (intersection.bottom - intersection.top + y < 0)
++                continue;
++            if (x > width - 1)
++                continue;
++            if (y > height - 1)
+                 continue;
+             if (x < 0)
+             {
+@@ -83,21 +110,20 @@ void WorldBuildingEntity::DrawLighting(unsigned char* light)
+                 intersection.right = intersection.left - x + width;
+             if (intersection.bottom + y >= height)
+                 intersection.bottom = intersection.top - y + height;
+-            if (intersection.left == intersection.right || intersection.top == intersection.bottom)
++            if (intersection.left == intersection.right)
+                 continue;
+-            const unsigned char* data = keyline_state_44->record->frames[pick_frame_418]->SelectData(
+-                keyline_state_44->word_14, keyline_state_44->word_18);
+-            ScreenDialogResourceFrame* frame = keyline_state_44->SelectedFrame();
+-            if (intersection.bottom > frame->height_10)
+-                intersection.bottom = frame->height_10;
+-            if (intersection.right > frame->width_0e)
+-                intersection.right = frame->width_0e;
+-            ResourceLightMask(light, data, width, x, y, frame->width_0e, frame->height_10, &intersection);
+-        }
+-        if (building->keyline_state_44->word_10 != previous)
+-        {
+-            building->keyline_state_44->word_10 = previous;
+-            building->keyline_state_44->word_14 = 0;
++            if (intersection.top == intersection.bottom)
++                continue;
++            ScreenDialogResourceFrame* frame = keyline_state_44->record->frames[pick_frame_418];
++            const unsigned char* data = frame->SelectData(keyline_state_44->word_14, keyline_state_44->word_18);
++            int frame_width = keyline_state_44->SelectedFrame()->width_0e;
++            int frame_height = keyline_state_44->SelectedFrame()->height_10;
++            if (intersection.bottom > frame_height)
++                intersection.bottom = frame_height;
++            if (intersection.right > frame_width)
++                intersection.right = frame_width;
++            ResourceLightMask(light, data, width, x, y, keyline_state_44->SelectedFrame()->width_0e, keyline_state_44->SelectedFrame()->height_10, &intersection);
+         }
++        SelectDialogFrame(building->keyline_state_44, previous);
+     }
+ }

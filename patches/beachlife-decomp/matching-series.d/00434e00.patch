@@ -1,0 +1,169 @@
+diff --git a/fixtures/game.d/fixture_00434e00.cpp b/fixtures/game.d/fixture_00434e00.cpp
+new file mode 100644
+index 0000000..0a50e7f
+--- /dev/null
++++ b/fixtures/game.d/fixture_00434e00.cpp
+@@ -0,0 +1,10 @@
++#include "startup_variable_state.h"
++
++// Compile/link retention only; this image is never executed.
++extern "C" __declspec(dllexport) void Fixture_00434e00(BuildingGuestQueue* queue, ScreenMapPosition* result)
++{
++    // The assignment is out of line (folded with the copy constructor); copy member-wise.
++    const ScreenMapPosition position = queue->BuildingGuestQueue::FindQueuePosition();
++    result->x = position.x;
++    result->y = position.y;
++}
+diff --git a/metadata.d/00434e00.csv b/metadata.d/00434e00.csv
+new file mode 100644
+index 0000000..96b036e
+--- /dev/null
++++ b/metadata.d/00434e00.csv
+@@ -0,0 +1,2 @@
++address,type,size,symbol
++0x00434e00,function,2931,?FindQueuePosition@BuildingGuestQueue@@QAE?AUScreenMapPosition@@XZ
+diff --git a/src/match_00434e00.cpp b/src/match_00434e00.cpp
+new file mode 100644
+index 0000000..c309664
+--- /dev/null
++++ b/src/match_00434e00.cpp
+@@ -0,0 +1,118 @@
++#include "startup_variable_state.h"
++#include "startup_screen_mode_world.h"
++#include "startup_building_queue_offsets.h"
++#include "startup_screen_position_inlines.h"
++#include "startup_screen_map_position_add.h"
++#include <stdlib.h>
++
++// Retail assigns queue points through an inline reference copy.
++static inline void Assign(ScreenMapPosition& target, const ScreenMapPosition& source)
++{
++    target.x = source.x;
++    target.y = source.y;
++}
++
++// Retail repeats every terrain lookup in place (no helper calls), so these
++// tests are textual macros.
++#define QUEUE_FLAGS(point) (CurrentScreenTerrain()->CellAt(point)->flags_48)
++#define QUEUE_OPEN(point, mask) \
++    (((QUEUE_FLAGS(point) & (mask)) && !(QUEUE_FLAGS(point) & 0x800) && !(QUEUE_FLAGS(point) & 0x8000)) || ((QUEUE_FLAGS(point) & 2) && !(QUEUE_FLAGS(point) & 0x10) && !(QUEUE_FLAGS(point) & 0x8000)))
++#define QUEUE_SIDE(point) \
++    (((QUEUE_FLAGS(point) & 0x10000080) && !(QUEUE_FLAGS(point) & 0x800) && !(QUEUE_FLAGS(point) & 0x8000)) || ((QUEUE_FLAGS(point) & 2) && (!(QUEUE_FLAGS(point) & 0x10) || (QUEUE_FLAGS(point) & 0x8000))))
++#define QUEUE_BACK(point) \
++    (((QUEUE_FLAGS(point) & 0x10000080) && !(QUEUE_FLAGS(point) & 0x8000)) || ((QUEUE_FLAGS(point) & 2) && !(QUEUE_FLAGS(point) & 0x10) && !(QUEUE_FLAGS(point) & 0x8000)))
++#define QUEUE_FREE(point) \
++    (((QUEUE_FLAGS(point) & 0x10000080) && !(QUEUE_FLAGS(point) & 0x8000)) || ((QUEUE_FLAGS(point) & 2) && (!(QUEUE_FLAGS(point) & 0x10) || (QUEUE_FLAGS(point) & 0x8000))))
++
++// FUNCTION: BEACHLIFE 0x00434e00
++ScreenMapPosition BuildingGuestQueue::FindQueuePosition()
++{
++    ScreenMapPosition candidate;
++    Assign(candidate, current_58 + offset_68);
++    if (QUEUE_FREE(candidate))
++        return candidate;
++    if ((offset_68.x == building_queue_offsets[2].x && offset_68.y == building_queue_offsets[2].y) || (offset_68.x == building_queue_offsets[5].x && offset_68.y == building_queue_offsets[5].y))
++    {
++        ScreenMapPosition first;
++        ScreenMapPosition second;
++        Assign(first, building_queue_offsets[0] + current_58);
++        Assign(second, building_queue_offsets[6] + current_58);
++        if (QUEUE_OPEN(second, 0x10000080) && QUEUE_OPEN(first, 0x10000080))
++        {
++            if (rand() % 2)
++            {
++                Assign(offset_68, building_queue_offsets[0]);
++                return first;
++            }
++            Assign(offset_68, building_queue_offsets[6]);
++            // Retail keeps this return block apart from the byte-identical one
++            // below; the point is rebuilt through a float local (no code).
++            ScreenMapPosition result;
++            float x = second.x;
++            result.x = x;
++            result.y = second.y;
++            return result;
++        }
++        if (QUEUE_SIDE(first))
++        {
++            Assign(offset_68, building_queue_offsets[0]);
++            return first;
++        }
++        if (QUEUE_OPEN(second, 0x10000080))
++        {
++            Assign(offset_68, building_queue_offsets[6]);
++            return second;
++        }
++
++        ScreenMapPosition backward;
++        Assign(backward, ScreenMapPosition(current_58.x - offset_68.x, current_58.y - offset_68.y));
++        if (QUEUE_BACK(backward))
++        {
++            offset_68.x = -offset_68.x;
++            offset_68.y = -offset_68.y;
++            return backward;
++        }
++        return candidate;
++    }
++    else
++    {
++        ScreenMapPosition first;
++        ScreenMapPosition second;
++        first.x = building_queue_offsets[2].x + current_58.x;
++        first.y = building_queue_offsets[2].y + current_58.y;
++        Assign(second, building_queue_offsets[5] + current_58);
++        if (!(QUEUE_OPEN(second, 0x10000080) && QUEUE_OPEN(first, 0x10000080)))
++        {
++            if (QUEUE_OPEN(second, 0x10000080))
++            {
++                Assign(offset_68, building_queue_offsets[5]);
++                return second;
++            }
++            if (QUEUE_OPEN(first, 0x10000080))
++            {
++                Assign(offset_68, building_queue_offsets[2]);
++                return first;
++            }
++        }
++        else
++        {
++            if (rand() % 2)
++            {
++                Assign(offset_68, building_queue_offsets[2]);
++                return first;
++            }
++            Assign(offset_68, building_queue_offsets[5]);
++            return second;
++        }
++
++        ScreenMapPosition backward;
++        Assign(backward, ScreenMapPosition(current_58.x - offset_68.x, current_58.y - offset_68.y));
++        if (QUEUE_BACK(backward))
++        {
++            offset_68.x = -offset_68.x;
++            offset_68.y = -offset_68.y;
++            return backward;
++        }
++    }
++    return candidate;
++}
+diff --git a/targets/beachlife-uk-1.1.d/00434e00.json b/targets/beachlife-uk-1.1.d/00434e00.json
+new file mode 100644
+index 0000000..0dca5da
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/00434e00.json
+@@ -0,0 +1,15 @@
++{
++  "functions": [
++    {
++      "address": "0x00434e00",
++      "size": 2931,
++      "name": "BuildingGuestQueue::FindQueuePosition",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment."
++    }
++  ],
++  "source_compile_options": {
++    "match_00434e00.cpp": [
++      "/Ob1"
++    ]
++  }
++}

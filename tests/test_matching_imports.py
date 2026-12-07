@@ -7,7 +7,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from matching_imports import (coff_import_symbols, rewrite_stdcall_import_archive,
                               stdcall_export_names, stdcall_import_library,
-                              undecorate_import_archive, vc6_exception_abi_object)
+                              undecorate_import_archive, vc6_exception_abi_object,
+                              vc6_old_name_alias_object)
 
 
 def archive_member(body):
@@ -41,6 +42,31 @@ class ImportMetadataTests(unittest.TestCase):
         self.assertEqual(data[strings + name_offset:], b'__except_list\0')
         self.path.write_bytes(data)
         self.assertEqual(coff_import_symbols(self.path), [])
+
+    def test_old_name_aliases_are_only_weak_externals(self):
+        data = vc6_old_name_alias_object(['stricmp'])
+        self.assertEqual(data, vc6_old_name_alias_object(['stricmp', 'stricmp']))
+        machine, sections, timestamp, symbols, count, optional, characteristics = struct.unpack_from('<HHIIIHH', data)
+        self.assertEqual((machine, sections, timestamp, symbols, count, optional, characteristics),
+                         (0x14c, 0, 0, 20, 3, 0, 0))
+        strings = symbols + 18 * count
+
+        def name(index):
+            zero, offset = struct.unpack_from('<II', data, symbols + 18 * index)
+            self.assertEqual(zero, 0)
+            return data[strings + offset:data.index(b'\0', strings + offset)]
+
+        target = struct.unpack_from('<IIIhHBB', data, symbols)
+        alias = struct.unpack_from('<IIIhHBB', data, symbols + 18)
+        self.assertEqual((name(0), target[2:]), (b'__imp___stricmp', (0, 0, 0, 2, 0)))
+        self.assertEqual((name(1), alias[2:]), (b'__imp__stricmp', (0, 0, 0, 105, 1)))
+        self.assertEqual(data[symbols + 36:symbols + 54], struct.pack('<II10x', 0, 3))
+        size, = struct.unpack_from('<I', data, strings)
+        self.assertEqual(strings + size, len(data))
+        for names in ([], ['_stricmp@8'], ['__imp_stricmp'], ['str icmp']):
+            with self.subTest(names=names):
+                with self.assertRaises(ValueError):
+                    vc6_old_name_alias_object(names)
 
     def test_only_name_mode_changes_and_archive_members_stay_in_place(self):
         prefix = b'!<arch>\n' + archive_member(b'generated descriptor')

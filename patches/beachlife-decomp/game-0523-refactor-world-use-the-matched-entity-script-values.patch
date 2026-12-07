@@ -1,0 +1,233 @@
+diff --git a/src/startup_entity_script_values.cpp b/src/startup_entity_script_values.cpp
+index acca475295761f35568a477e3b95df2ac3d62ab5..b0623e9dc254ac2486ab577db79aa44da1e16c96 100644
+--- a/src/startup_entity_script_values.cpp
++++ b/src/startup_entity_script_values.cpp
+@@ -1,6 +1,7 @@
+ #include "startup_world_entities.h"
+ #include "window_activation.h"
+ #include "startup_float_to_integer.h"
++#include <bit>
+ #include <cstring>
+ #include <cstdlib>
+ 
+@@ -9,56 +10,93 @@ static WorldScriptValue EntityScriptBoolean(std::uintptr_t data, unsigned char v
+     return { 0, (data & ~std::uintptr_t(0xff)) | value };
+ }
+ 
++// Retail writes a boolean result as its low byte only.
++static void StoreScriptBoolean(WorldScriptValue& result, unsigned char value)
++{
++    result.data = (result.data & ~std::uintptr_t(0xff)) | value;
++}
++
+ // FUNCTION: BEACHLIFE 0x00453a50
+ WorldScriptValue VariableEntity::Unknown2c(WorldScriptValue key)
+ {
++    // Retail leaves result unset for an unknown key and writes only the low byte of a boolean; VC6 places result in
++    // the dead home of key, so the caller receives key's bytes there. Starting from key keeps that well-defined.
++    WorldScriptValue result = key;
+     switch (key.kind)
+     {
+-    case 0x36:
+-        return { 1, key.data };
+-    case 0x58:
+-        return { 2, static_cast<unsigned int>(variable_weather->lighting_2c38) };
+-    case 0x59:
+-        return { 2, 3 };
+-    case 0xb8:
+-        return EntityScriptBoolean(key.data, unknown_05);
+     case 0xe1:
+-        return EntityScriptBoolean(key.data, !window_deactivation_state->flag_17c);
++        result.kind = 0;
++        StoreScriptBoolean(result, !window_deactivation_state->flag_17c);
++        break;
+     case 0xe2:
+-        return { 2, id_28 };
++        result.kind = 2;
++        result.data = id_28;
++        break;
++    case 0xe9:
++        result.kind = 2;
++        result.data = state_3c;
++        break;
+     case 0xe3:
+-        return { 2, static_cast<unsigned int>(rand()) % *reinterpret_cast<unsigned int*>(key.data) };
++        result.kind = 2;
++        result.data = static_cast<unsigned int>(rand()) % *reinterpret_cast<unsigned int*>(key.data);
++        break;
+     case 0xe4:
+-        return EntityScriptBoolean(key.data, static_cast<unsigned int>(rand()) % *reinterpret_cast<unsigned int*>(key.data) == 0);
++        result.kind = 0;
++        StoreScriptBoolean(result, static_cast<unsigned int>(rand()) % *reinterpret_cast<unsigned int*>(key.data) == 0);
++        break;
+     case 0xe5:
+-        return { 2, static_cast<unsigned int>(-1) };
++        result.kind = 2;
++        result.data = ~0u;
++        break;
+     case 0xe6:
+-        return EntityScriptBoolean(key.data, 1);
++        result.kind = 0;
++        StoreScriptBoolean(result, 1);
++        break;
+     case 0xe7:
+-        return EntityScriptBoolean(key.data, 0);
++        result.kind = 0;
++        StoreScriptBoolean(result, 0);
++        break;
+     case 0xe8:
+-        return { 3, *reinterpret_cast<unsigned int*>(key.data) };
+-    case 0xe9:
+-        return { 2, state_3c };
++        result.kind = 3;
++        result.data = *reinterpret_cast<unsigned int*>(key.data);
++        break;
++    case 0x36:
++        result.kind = 1;
++        result.data = key.data;
++        break;
+     case 0xea:
+-    {
+-        unsigned int bits;
+-        std::memcpy(&bits, &window_deactivation_state->render_value_160, sizeof(bits));
+-        return { 3, bits };
+-    }
++        result.kind = 3;
++        result.data = std::bit_cast<unsigned int>(window_deactivation_state->render_value_160);
++        break;
++    case 0xb8:
++        result.kind = 0;
++        StoreScriptBoolean(result, unknown_05);
++        break;
+     case 0xf3:
+-        return { 2, word_48 };
++        result.kind = 2;
++        result.data = word_48;
++        break;
+     case 0xf4:
+-        return { 2, word_4c };
++        result.kind = 2;
++        result.data = word_4c;
++        break;
++    case 0x58:
++        result.kind = 2;
++        result.data = static_cast<unsigned int>(variable_weather->lighting_2c38);
++        break;
++    case 0x59:
++        result.kind = 2;
++        result.data = 3;
++        break;
+     default:
+-        return { key.kind, key.data };
++        break;
+     }
++    return result;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x00453d40
+ void VariableEntity::Unknown30(WorldScriptValue key, WorldScriptValue value)
+ {
+-    unsigned int bits = static_cast<unsigned int>(value.data);
+     switch (key.kind)
+     {
+     case 0xc3:
+@@ -66,7 +104,7 @@ void VariableEntity::Unknown30(WorldScriptValue key, WorldScriptValue value)
+         ScreenWorldPosition position;
+         position.y = position_30.y;
+         position.z = position_30.z;
+-        position.x = static_cast<float>(bits);
++        position.x = static_cast<float>(static_cast<unsigned int>(value.data));
+         SetWorldPosition(&position);
+         break;
+     }
+@@ -75,7 +113,7 @@ void VariableEntity::Unknown30(WorldScriptValue key, WorldScriptValue value)
+         ScreenWorldPosition position;
+         position.x = position_30.x;
+         position.z = position_30.z;
+-        position.y = static_cast<float>(bits);
++        position.y = static_cast<float>(static_cast<unsigned int>(value.data));
+         SetWorldPosition(&position);
+         break;
+     }
+@@ -87,8 +125,7 @@ void VariableEntity::Unknown30(WorldScriptValue key, WorldScriptValue value)
+         break;
+     case 0xf3:
+     {
+-        float number;
+-        std::memcpy(&number, &bits, sizeof(number));
++        float number = std::bit_cast<float>(static_cast<unsigned int>(value.data));
+         if (word_48)
+         {
+             unsigned int offset = static_cast<unsigned int>(keyline_state_44->CurrentFrameValue()) + static_cast<unsigned int>(word_48);
+@@ -102,8 +139,7 @@ void VariableEntity::Unknown30(WorldScriptValue key, WorldScriptValue value)
+     }
+     case 0xf4:
+     {
+-        float number;
+-        std::memcpy(&number, &bits, sizeof(number));
++        float number = std::bit_cast<float>(static_cast<unsigned int>(value.data));
+         int old_offset = word_4c;
+         if (old_offset)
+         {
+diff --git a/src/startup_world_lifeguard_values.cpp b/src/startup_world_lifeguard_values.cpp
+index d0c9b8b0d135d63238c3bc6efa6a5726fa0d9b0b..128e89da72ee3180eca6331a67b3ca137c8fc2d6 100644
+--- a/src/startup_world_lifeguard_values.cpp
++++ b/src/startup_world_lifeguard_values.cpp
+@@ -153,7 +153,7 @@ void WorldLifeguardEntity::Unknown30(WorldScriptValue key, WorldScriptValue valu
+     case 0x39:
+     {
+         const char* name = reinterpret_cast<const char*>(value.data);
+-        if (_stricmp(name, "NONE") == 0)
++        if (_stricmp(name, screen_dialog_none_name) == 0)
+         {
+             if (attached_7f0)
+             {
+diff --git a/src/startup_world_performer_shared.cpp b/src/startup_world_performer_shared.cpp
+index 83d2c1b5dd2c375a7ddf6cbd3e4ac05b25f47739..c7c00d8f1fd086aabdf316a7dd674c71ed1c3a97 100644
+--- a/src/startup_world_performer_shared.cpp
++++ b/src/startup_world_performer_shared.cpp
+@@ -140,5 +140,4 @@ void WorldEntity16::Unknown30(WorldScriptValue, WorldScriptValue)
+ // FUNCTION: BEACHLIFE 0x00464660
+ void WorldEntity20::Unknown30(WorldScriptValue, WorldScriptValue)
+ {
+-    IgnoreScreenAction();
+ }
+diff --git a/src/startup_world_staff_script_values.cpp b/src/startup_world_staff_script_values.cpp
+index a3f9678bfce6ee39eb8593a420ec5f5a8dbb977b..0d5a303e049ae2bf39eab2a9b907929d29fa0b7e 100644
+--- a/src/startup_world_staff_script_values.cpp
++++ b/src/startup_world_staff_script_values.cpp
+@@ -2,6 +2,7 @@
+ #include "startup_world_script_values.h"
+ #include "window_activation.h"
+ #include "startup_float_to_integer.h"
++#include <bit>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -145,16 +146,11 @@ void WorldStaffEntity::Unknown30(WorldScriptValue key, WorldScriptValue value)
+     switch (key.kind)
+     {
+     case 0x80:
+-    {
+-        unsigned int bits = static_cast<unsigned int>(value.data);
+-        float number;
+-        memcpy(&number, &bits, sizeof(number));
+-        if (number > 0.9)
++        if (std::bit_cast<float>(static_cast<unsigned int>(value.data)) > 0.9)
+             flag_124 = 1;
+         else
+             flag_124 = 0;
+         break;
+-    }
+     case 0x84:
+         word_128 = ConvertWorldScriptInteger(value);
+         break;
+@@ -289,7 +285,7 @@ void WorldRepresentativeEntity::Unknown30(WorldScriptValue key, WorldScriptValue
+     case 0x39:
+     {
+         const char* name = reinterpret_cast<const char*>(value.data);
+-        if (_stricmp(name, "NONE") == 0)
++        if (_stricmp(name, screen_dialog_none_name) == 0)
+         {
+             if (attached_864)
+             {

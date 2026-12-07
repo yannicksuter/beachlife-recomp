@@ -1,0 +1,169 @@
+diff --git a/fixtures/game.d/fixture_00482f00.cpp b/fixtures/game.d/fixture_00482f00.cpp
+new file mode 100644
+index 0000000..9c81a55
+--- /dev/null
++++ b/fixtures/game.d/fixture_00482f00.cpp
+@@ -0,0 +1,16 @@
++#include "startup_world_entities.h"
++#include "startup_screen_position_inlines.h"
++
++// Compile/link retention only; this image is never executed.
++extern "C" __declspec(dllexport) bool Fixture_00482f00(WorldMovingEntity* entity, float step)
++{
++    return entity->IntegrateMotion(step);
++}
++
++// IntegrateMotion calls the map position assignment out of line; retail folds
++// it into the copy constructor 0x00424630.
++extern "C" __declspec(dllexport) ScreenMapPosition* Fixture_00482f00_Assign(ScreenMapPosition* target,
++    const ScreenMapPosition* source)
++{
++    return &(*target = *source);
++}
+diff --git a/metadata.d/00482f00.csv b/metadata.d/00482f00.csv
+new file mode 100644
+index 0000000..08df0ac
+--- /dev/null
++++ b/metadata.d/00482f00.csv
+@@ -0,0 +1,4 @@
++address,type,size,symbol
++0x00482f00,function,720,?IntegrateMotion@WorldMovingEntity@@QAE_NM@Z
++0x004f3480,float,4,
++0x004f34a8,float,4,
+diff --git a/src/match_00482f00.cpp b/src/match_00482f00.cpp
+new file mode 100644
+index 0000000..3bab17d
+--- /dev/null
++++ b/src/match_00482f00.cpp
+@@ -0,0 +1,110 @@
++#include "startup_world_motion_helpers.h"
++#include "startup_screen_mode_world.h"
++#include "startup_variable_state.h"
++#include <stdlib.h>
++
++static inline ScreenMapPosition SteeringDifference(const ScreenMapPosition& first, const ScreenMapPosition& second)
++{
++    return ScreenMapPosition(first.x - second.x, first.y - second.y);
++}
++
++static inline float SteeringLength(const ScreenMapPosition& vector)
++{
++    float x = vector.x;
++    float y = vector.y;
++    return WorldSquareRoot(y * y + x * x);
++}
++
++static inline float TargetDistance(const WorldMovingEntity* entity)
++{
++    ScreenMapPosition target;
++    target.x = entity->target_84[0];
++    target.y = entity->target_84[1];
++    ScreenMapPosition position;
++    position.x = entity->motion_64[0];
++    position.y = entity->motion_64[1];
++    ScreenMapPosition delta(position.x - target.x, position.y - target.y);
++    float distance = SteeringLength(delta);
++    return distance;
++}
++
++static inline float FollowDistance(const WorldMovingEntity* entity)
++{
++    return static_cast<int>(entity->word_b0);
++}
++
++static inline float MaxForce(const WorldMovingEntity* entity)
++{
++    return entity->acceleration_7c;
++}
++
++static inline float AddForce(ScreenMapPosition& force, const ScreenMapPosition& offset)
++{
++    ScreenMapPosition v(force);
++    force = v + offset;
++    v = force;
++    return WorldSquareRoot(v.x * v.x + v.y * v.y);
++}
++
++// FUNCTION: BEACHLIFE 0x00482f00
++bool WorldMovingEntity::IntegrateMotion(float step)
++{
++    switch (word_a0)
++    {
++    case 1:
++        SteerTowardTarget();
++        break;
++    case 2:
++        SteerArriving();
++        break;
++    case 3:
++    {
++        ScreenMapPosition offset(0.0f, 0.0f);
++        offset.x = (rand() % 200 - 100) * 0.01f;
++        offset.y = (rand() % 200 - 100) * 0.01f;
++        ScreenMapPosition& steer = *reinterpret_cast<ScreenMapPosition*>(&motion_64[4]);
++        float length = AddForce(steer, offset);
++        if (length > MaxForce(this))
++        {
++            float limit = acceleration_7c;
++            ScreenMapPosition scaled(steer);
++            steer = scaled / (length / limit);
++        }
++        break;
++    }
++    case 4:
++        if (route_b8)
++            SteerTowardTarget();
++        else
++            SteerFollowing();
++        break;
++    }
++    IntegrateVelocity(step);
++    if (word_a0 != 4)
++    {
++        if (TargetDistance(this) < value_f0)
++            return true;
++    }
++    else if (route_b8)
++    {
++        if (TargetDistance(this) < 1.5f)
++            return true;
++    }
++    else if (TargetDistance(this) < FollowDistance(this))
++    {
++        if (!flag_b4)
++        {
++            ScreenModeCommand command;
++            command.words[0] = id_28;
++            command.words[1] = id_28;
++            command.words[2] = 27;
++            command.words[3] = 0;
++            command.words[4] = 0;
++            screen_mode_commands->QueueCommand(&command);
++            flag_b4 = 1;
++        }
++        if (!variable_world->FindObject(word_ac)->AsMoving()->flag_5c)
++            return true;
++    }
++    return false;
++}
+diff --git a/targets/beachlife-uk-1.1.d/00482f00.json b/targets/beachlife-uk-1.1.d/00482f00.json
+new file mode 100644
+index 0000000..1d3a1a8
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/00482f00.json
+@@ -0,0 +1,15 @@
++{
++  "functions": [
++    {
++      "address": "0x00482f00",
++      "size": 702,
++      "name": "WorldMovingEntity::IntegrateMotion",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment and the inline four-entry jump table at 0x004831c0 (the CSV row covers both)."
++    }
++  ],
++  "source_compile_options": {
++    "match_00482f00.cpp": [
++      "/Ob1"
++    ]
++  }
++}

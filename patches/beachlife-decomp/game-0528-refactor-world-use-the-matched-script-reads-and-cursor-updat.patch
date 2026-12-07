@@ -1,0 +1,413 @@
+diff --git a/src/startup_world_cursor_updates.cpp b/src/startup_world_cursor_updates.cpp
+index e6dcf9b7385aa2b910f7a27413ee9a15369e16ba..778950db722eda9f01eaff0a47dcae614c82a71f 100644
+--- a/src/startup_world_cursor_updates.cpp
++++ b/src/startup_world_cursor_updates.cpp
+@@ -57,17 +57,20 @@ void WorldCursorNames::UpdateAt00432b50(ScreenPoint tile)
+ void WorldCursorNames::UpdateAt00432c70(ScreenPoint tile)
+ {
+     unsigned int mask = 0x10000;
+-    for (int direction = 0; direction < 8; ++direction, mask <<= 1)
++    for (int direction = 0; direction < 8; direction++)
+     {
+         ScreenPoint point;
+         screen_terrain_grid->Step(tile, (direction + 4) % 8, &point);
+         ScreenTerrainGrid* terrain = screen_terrain_grid;
+         unsigned int index = (static_cast<unsigned int>(point.y) % terrain->height_08) * terrain->width_04
+                            + static_cast<unsigned int>(point.x) % terrain->width_04;
+-        unsigned int flags = terrain->cells_0c[index].flags_48;
+-        terrain->cells_0c[index].flags_48 = flags & ~mask;
++        ScreenTerrainCell* cell = &terrain->cells_0c[index];
++        unsigned int flags = cell->flags_48;
++        cell->flags_48 = terrain->cells_0c[index].flags_48 & ~mask;
++        // Retail compares the zero-extended frame byte with -1 (always unequal); UpdateTile skips an empty mask itself.
+         if (!(flags & 0x10000000) && static_cast<int>(frames_34[(flags >> 16) & 255]) != -1)
+             UpdateTile(point.x, point.y, 0);
++        mask <<= 1;
+     }
+ }
+ 
+diff --git a/src/startup_world_script_read_value.cpp b/src/startup_world_script_read_value.cpp
+index ad3cddb3fee99d89391126984c1b4fd889d603c8..5f0038f901a0b0df6d1cff60f57f11e6a8dbcaff 100644
+--- a/src/startup_world_script_read_value.cpp
++++ b/src/startup_world_script_read_value.cpp
+@@ -1,14 +1,17 @@
+ #include "window_activation.h"
+ #include "startup_world_entities.h"
+ #include "startup_float_to_integer.h"
+-#include <cstring>
++#include <bit>
+ #include "startup_world_id_set.h"
+ 
+-static WorldScriptValue ScriptNumber(float value)
++static void StoreScriptFloat(WorldScriptValue& result, float value)
+ {
+-    unsigned int bits;
+-    std::memcpy(&bits, &value, sizeof(bits));
+-    return { 3, bits };
++    result.data = std::bit_cast<unsigned int>(value);
++}
++
++static void StoreScriptFlag(WorldScriptValue& result, bool value)
++{
++    result.data = (result.data & ~std::uintptr_t(0xff)) | static_cast<unsigned int>(value);
+ }
+ 
+ static unsigned int CountScriptBuildings(const char* name, bool require_flag)
+@@ -29,138 +32,261 @@ static unsigned int CountScriptBuildings(const char* name, bool require_flag)
+ // FUNCTION: BEACHLIFE 0x0043e020
+ WorldScriptValue WindowDeactivationState::ReadScriptValue(unsigned int kind, std::uintptr_t data)
+ {
++    // Retail keeps result in the argument's stack home: an unknown key returns the argument unchanged and a flag
++    // replaces only the low byte of its data.
++    WorldScriptValue result = { kind, data };
+     switch (kind)
+     {
+-    case 0x36:
+-        return { 1, data };
++    case 0xe2:
++        result.kind = 2;
++        result.data = 0xfffffffeu;
++        break;
+     case 0xb9:
+-        return { 2, guests_43c };
++        result.kind = 2;
++        result.data = guests_43c;
++        break;
+     case 0xba:
+-        return { 2, static_cast<unsigned int>(repairs_28->word_04) };
++        result.kind = 2;
++        result.data = static_cast<unsigned int>(repairs_28->word_04);
++        break;
+     case 0xbb:
+-        return { 2, static_cast<unsigned int>(repairs_28->word_0c) };
++        result.kind = 2;
++        result.data = static_cast<unsigned int>(repairs_28->word_0c);
++        break;
+     case 0xbc:
+-        return { 2, word_3b4 & (1u << (*reinterpret_cast<unsigned int*>(data) & 31)) };
++        result.kind = 2;
++        result.data = word_3b4 & (1u << (*reinterpret_cast<unsigned int*>(data) & 31));
++        break;
++    case 0xc2:
++        result.kind = 2;
++        result.data = words_3b8[*reinterpret_cast<unsigned int*>(data)];
++        break;
++    case 0xe8:
++        result.kind = 3;
++        StoreScriptFloat(result, *reinterpret_cast<float*>(data));
++        break;
+     case 0xbd:
+-        return { 2, world_10->CountType(11) };
++        result.kind = 2;
++        result.data = world_10->CountType(11);
++        break;
+     case 0xbe:
+-        return { 2, world_10->CountType(8) };
++        result.kind = 2;
++        result.data = world_10->CountType(8);
++        break;
+     case 0xbf:
+-        return { 2, world_10->CountType(12) };
++        result.kind = 2;
++        result.data = world_10->CountType(12);
++        break;
+     case 0xc0:
+-        return { 2, world_10->CountType(7) };
++        result.kind = 2;
++        result.data = world_10->CountType(7);
++        break;
+     case 0xc1:
+-        return { 2, world_10->CountType(9) };
+-    case 0xc2:
+-        return { 2, words_3b8[*reinterpret_cast<unsigned int*>(data)] };
++        result.kind = 2;
++        result.data = world_10->CountType(9);
++        break;
++    case 0xec:
++    {
++        double total = 0.0;
++        VariableEntity** guests = world_10->guests_128f0;
++        unsigned int count = world_10->guests_08;
++        result.kind = 2;
++        if (count)
++        {
++            for (unsigned int i = 0; i < count; ++i)
++                total += guests[i]->AsGuest()->happiness_264;
++            result.data = static_cast<unsigned int>(TruncateFloatToWord(total / count * 100.0));
++            if (result.data >= 96)
++                result.data = 100;
++        }
++        else
++            result.data = 0;
++        break;
++    }
++    case 0xed:
++        result.kind = 2;
++        result.data = day_15c;
++        break;
++    case 0xee:
++        result.kind = 3;
++        StoreScriptFloat(result, economy_1c->value_80);
++        break;
++    case 0xea:
++        result.kind = 3;
++        StoreScriptFloat(result, render_value_160);
++        break;
+     case 0xc5:
+-        return ScriptNumber(value_450);
++        result.kind = 3;
++        StoreScriptFloat(result, value_450);
++        break;
+     case 0xc6:
+-        return { 2, static_cast<unsigned int>(objective_state_72c[*reinterpret_cast<unsigned int*>(data)]) };
++        result.kind = 2;
++        result.data = static_cast<unsigned int>(objective_state_72c[*reinterpret_cast<unsigned int*>(data)]);
++        break;
+     case 0xc7:
+-        return { 0, screen_request_game->byte_a4 };
++        result.kind = 0;
++        result.data = screen_request_game->byte_a4;
++        break;
+     case 0xc8:
+-        return { 2, litter_440 };
++        result.kind = 2;
++        result.data = litter_440;
++        break;
+     case 0xc9:
+-        return { 2, unhappy_760[0] + unhappy_760[1] };
++        result.kind = 2;
++        result.data = unhappy_760[0] + unhappy_760[1];
++        break;
+     case 0xca:
+-        return ScriptNumber(static_cast<double>(income_770) - spent_78c);
++        result.kind = 3;
++        StoreScriptFloat(result, static_cast<double>(income_770) - spent_78c);
++        break;
+     case 0xcb:
+-        return { 2, buildings_bought_dac };
++        result.kind = 2;
++        result.data = buildings_bought_dac;
++        break;
+     case 0xcc:
+     {
+-        bool clear = true;
+-        unsigned int count = world_10->buildings_04;
+         VariableEntity** buildings = world_10->buildings_12120;
++        unsigned int count = world_10->buildings_04;
++        bool clear = true;
+         for (unsigned int i = 0; i < count && clear; ++i)
+             if (buildings[i]->AsBuilding()->power_state_33c == 3)
+                 clear = false;
+-        return { 0, (data & ~std::uintptr_t(0xff)) | static_cast<unsigned int>(clear) };
++        result.kind = 0;
++        StoreScriptFlag(result, clear);
++        break;
+     }
+     case 0xcd:
+     {
++        VariableEntity** guests = world_10->guests_128f0;
+         unsigned int count = world_10->guests_08;
+         unsigned int total = 0;
+         for (unsigned int i = 0; i < count; ++i)
+         {
+-            unsigned int state = world_10->guests_128f0[i]->state_3c;
++            unsigned int state = guests[i]->state_3c;
+             if (state == 0x1e || state == 0x3f)
+                 ++total;
+         }
++        result.kind = 2;
++        result.data = total;
+         party_dc8 = total;
+-        return { 2, total };
++        break;
+     }
+     case 0xce:
++    {
++        double total = 0.0;
++        VariableEntity** guests = world_10->guests_128f0;
++        unsigned int count = world_10->guests_08;
++        for (unsigned int i = 0; i < count; ++i)
++            total += guests[i]->AsGuest()->happiness_values_1d4[2];
++        if (count)
++            total /= static_cast<int>(count);
++        result.kind = 3;
++        StoreScriptFloat(result, total);
++        totty_rating_dbc = total;
++        break;
++    }
+     case 0xcf:
+-    case 0xdd:
+     {
++        double total = 0.0;
++        VariableEntity** guests = world_10->guests_128f0;
+         unsigned int count = world_10->guests_08;
+-        unsigned int index = kind == 0xce ? 2 : kind == 0xcf ? 0
+-                                                             : 6;
++        for (unsigned int i = 0; i < count; ++i)
++            total += guests[i]->AsGuest()->happiness_values_1d4[0];
++        if (count)
++            total /= static_cast<int>(count);
++        result.kind = 3;
++        StoreScriptFloat(result, total);
++        beauty_rating_dc0 = total;
++        break;
++    }
++    case 0xdd:
++    {
+         double total = 0.0;
++        VariableEntity** guests = world_10->guests_128f0;
++        unsigned int count = world_10->guests_08;
+         for (unsigned int i = 0; i < count; ++i)
+-            total += world_10->guests_128f0[i]->AsGuest()->happiness_values_1d4[index];
++            total += guests[i]->AsGuest()->happiness_values_1d4[6];
+         if (count)
+             total /= static_cast<int>(count);
+-        float result = total;
+-        if (kind == 0xce)
+-            totty_rating_dbc = result;
+-        else if (kind == 0xcf)
+-            beauty_rating_dc0 = result;
+-        else
+-            safety_rating_dc4 = result;
+-        return ScriptNumber(result);
++        result.kind = 3;
++        StoreScriptFloat(result, total);
++        safety_rating_dc4 = total;
++        break;
+     }
++    case 0xd4:
++        result.kind = 2;
++        result.data = CountScriptBuildings(reinterpret_cast<const char*>(data), false);
++        break;
+     case 0xd0:
+     {
+         WorldIdSet definitions;
++        VariableEntity** buildings = world_10->buildings_12120;
+         unsigned int count = world_10->buildings_04;
+         for (unsigned int i = 0; i < count; ++i)
+         {
+-            WorldBuildingEntity* building = world_10->buildings_12120[i]->AsBuilding();
++            WorldBuildingEntity* building = buildings[i]->AsBuilding();
+             if (building->flag_368)
+                 definitions.Insert(building->building_60->id_00);
+         }
+-        different_db0 = definitions.count;
+-        return { 2, different_db0 };
++        result.kind = 2;
++        result.data = definitions.count;
++        different_db0 = result.data;
++        break;
+     }
+     case 0xd1:
+     {
+-        unsigned int count = buildable_count_180;
+-        unsigned int present = 0;
+         bool all = true;
++        unsigned int present = 0;
++        unsigned int count = buildable_count_180;
+         for (unsigned int i = 0; i < count; ++i)
+         {
+             VariableBuilding* building = variable_catalog->Building(buildable_indices_184[i]);
+-            if (CountScriptBuildings(building->name_04, false))
+-                ++present;
+-            else
++            if (!CountScriptBuildings(building->name_04, false))
+                 all = false;
++            else
++                ++present;
+         }
++        result.kind = 0;
+         remaining_db8 = count - present;
+-        return { 0, (data & ~std::uintptr_t(0xff)) | static_cast<unsigned int>(all) };
++        StoreScriptFlag(result, all);
++        break;
+     }
+-    case 0xd4:
+-        return { 2, CountScriptBuildings(reinterpret_cast<const char*>(data), false) };
+     case 0xd6:
+-        return { 2, eaten_dd8 };
++        result.kind = 2;
++        result.data = eaten_dd8;
++        break;
+     case 0xd7:
+-        return { 2, drowned_dd4 };
++        result.kind = 2;
++        result.data = drowned_dd4;
++        break;
++    case 0x36:
++        result.kind = 1;
++        result.data = data;
++        break;
+     case 0xd8:
+-        return ScriptNumber(income_788);
++        result.kind = 3;
++        StoreScriptFloat(result, income_788);
++        break;
+     case 0xd9:
+-        return { 2, shag_dcc };
++        result.kind = 2;
++        result.data = shag_dcc;
++        break;
+     case 0xda:
+     {
+         pissed_dd0 = 0;
++        VariableEntity** guests = world_10->guests_128f0;
+         unsigned int count = world_10->guests_08;
+         for (unsigned int i = 0; i < count; ++i)
+-            if (world_10->guests_128f0[i]->AsGuest()->guest_value_254 > 0.5f)
++            if (guests[i]->AsGuest()->guest_value_254 > 0.5f)
+                 ++pissed_dd0;
+-        return { 2, pissed_dd0 };
++        result.kind = 2;
++        result.data = pissed_dd0;
++        break;
+     }
+     case 0xdc:
+-        return ScriptNumber(income_770);
++        result.kind = 3;
++        StoreScriptFloat(result, income_770);
++        break;
+     case 0xde:
+     {
+         unsigned int count = CountScriptBuildings("BEACHBAR", true);
+@@ -168,35 +294,13 @@ WorldScriptValue WindowDeactivationState::ReadScriptValue(unsigned int kind, std
+         count += CountScriptBuildings("BAR1", true);
+         count += CountScriptBuildings("BAR2", true);
+         count += CountScriptBuildings("COCKTAIL", true);
++        result.kind = 2;
++        result.data = count;
+         bars_db4 = count;
+-        return { 2, count };
++        break;
+     }
+-    case 0xe2:
+-        return { 2, 0xfffffffeu };
+-    case 0xe8:
+-        return { 3, *reinterpret_cast<unsigned int*>(data) };
+-    case 0xea:
+-        return ScriptNumber(render_value_160);
+-    case 0xec:
+-    {
+-        unsigned int count = world_10->guests_08;
+-        unsigned int result = 0;
+-        double total = 0.0;
+-        if (count)
+-        {
+-            for (unsigned int i = 0; i < count; ++i)
+-                total += world_10->guests_128f0[i]->AsGuest()->happiness_264;
+-            result = TruncateFloatToWord(total / count * 100.0);
+-            if (result >= 96)
+-                result = 100;
+-        }
+-        return { 2, result };
+-    }
+-    case 0xed:
+-        return { 2, day_15c };
+-    case 0xee:
+-        return ScriptNumber(economy_1c->value_80);
+     default:
+-        return { kind, data };
++        break;
+     }
++    return result;
+ }

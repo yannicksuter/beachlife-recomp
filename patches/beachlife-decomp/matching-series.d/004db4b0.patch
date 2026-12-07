@@ -1,0 +1,527 @@
+diff --git a/fixtures/game.d/fixture_004db4b0.cpp b/fixtures/game.d/fixture_004db4b0.cpp
+new file mode 100644
+index 0000000..cf7b5eb
+--- /dev/null
++++ b/fixtures/game.d/fixture_004db4b0.cpp
+@@ -0,0 +1,7 @@
++#include "startup_world_script_actions.h"
++
++// Compile/link retention only; this image is never executed.
++extern "C" __declspec(dllexport) void Fixture_004db4b0(WorldSubsystem20::Action* item)
++{
++    item->Update();
++}
+diff --git a/metadata.d/004db4b0.csv b/metadata.d/004db4b0.csv
+new file mode 100644
+index 0000000..ecd0a92
+--- /dev/null
++++ b/metadata.d/004db4b0.csv
+@@ -0,0 +1,10 @@
++address,type,size,symbol
++0x004db4b0,function,4164,?Update@Action@WorldSubsystem20@@QAEXXZ
++0x004f3318,float,4,
++0x004f3350,float,4,
++0x004f33c8,float,4,
++0x004f395c,float,4,
++0x004f3960,float,4,
++0x00585920,string,70,
++0x00585968,string,29,
++0x00585988,string,56,
+diff --git a/src/match_004db4b0.cpp b/src/match_004db4b0.cpp
+new file mode 100644
+index 0000000..374d57e
+--- /dev/null
++++ b/src/match_004db4b0.cpp
+@@ -0,0 +1,470 @@
++#include "startup_screen_mode_world.h"
++#include "startup_screen_command_inlines.h"
++#include "startup_screen_terrain_tile_index.h"
++#include "startup_screen_manager.h"
++#include "window_audio.h"
++#include "window_audio_initialization.h"
++#include "startup_world_script_actions.h"
++#include "startup_game_file.h"
++#include "startup_variable_state.h"
++#include "startup_screen_overlay_layout.h"
++#include "startup_world_cursor_names.h"
++#include "window_activation.h"
++#include "startup_world_script_values.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++inline ScreenMapPosition::ScreenMapPosition(const ScreenMapPosition& other)
++    : x(other.x)
++    , y(other.y)
++{
++}
++
++static inline ScreenPoint CopyTile(ScreenPoint tile)
++{
++    return ScreenPoint(tile.x, tile.y);
++}
++
++static inline bool IsScriptTile(ScreenPoint tile)
++{
++    ScreenTerrainGrid* terrain = screen_terrain_grid;
++    unsigned int flags = terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48;
++    return (flags & 0x10000002) != 0 && (flags & 0x10) == 0;
++}
++
++static inline ScreenTerrainCell* ScriptCell(ScreenTerrainGrid* grid, const ScreenPoint& tile)
++{
++    return &grid->cells_0c[grid->TileIndex(tile.x, tile.y)];
++}
++
++// FUNCTION: BEACHLIFE 0x004db4b0
++void WorldSubsystem20::Action::Update()
++{
++    switch (kind_04)
++    {
++    case 0:
++    {
++        unsigned int* function = static_cast<unsigned int*>(data_08);
++        if (*function != 7)
++            window_deactivation_state->ExecuteScriptFunction(*function);
++        break;
++    }
++    case 1:
++    {
++        WorldActionCommandData* data = static_cast<WorldActionCommandData*>(data_08);
++        ScreenModeCommand command(0, 0, 0, 0, 0);
++        command = MakeCommand(data);
++        if (data->maximum_38 != 0.0f)
++        {
++            float delay = (rand() * (1.0f / 32767)) * (data->maximum_38 - data->minimum_34) + data->minimum_34;
++            screen_mode_commands->QueueDelayed(&command, delay);
++        }
++        else if (data->minimum_34 != 0.0f)
++            screen_mode_commands->QueueDelayed(&command, data->minimum_34);
++        else
++            screen_mode_commands->QueueCommand(&command);
++        break;
++    }
++    case 4:
++    {
++        WorldActionBranchData* data = static_cast<WorldActionBranchData*>(data_08);
++        Action* action;
++        if (Evaluate(*reinterpret_cast<WorldScriptValue*>(&data->left_08), *reinterpret_cast<WorldScriptValue*>(&data->right_10), data->comparison_18))
++        {
++            for (action = data->first_00; action; action = action->next)
++                action->Update();
++        }
++        else
++        {
++            for (action = data->second_04; action; action = action->next)
++                action->Update();
++        }
++        break;
++    }
++    case 6:
++    {
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue left;
++        left = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->left_00));
++        WorldScriptValue number;
++        number.data = left.data;
++        WorldScriptValue right;
++        right = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->right_08));
++        data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue sum;
++        if (left.kind == 2)
++        {
++            if (right.kind == 3)
++                right.data = static_cast<int>(*reinterpret_cast<float*>(&right.data));
++            right.data += left.data;
++            right.kind = 2;
++            sum = right;
++        }
++        else
++        {
++            if (right.kind == 3)
++                *reinterpret_cast<float*>(&sum.data) = *reinterpret_cast<float*>(&number.data) + *reinterpret_cast<float*>(&right.data);
++            else
++                *reinterpret_cast<float*>(&sum.data) = static_cast<float>(right.data) + *reinterpret_cast<float*>(&number.data);
++            sum.kind = 3;
++        }
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, sum);
++        break;
++    }
++    case 7:
++    {
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue left;
++        left = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->left_00));
++        WorldScriptValue right;
++        right = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->right_08));
++        WorldScriptValue result;
++        if (left.kind == 2)
++        {
++            if (right.kind == 3)
++                right.data = static_cast<int>(*reinterpret_cast<float*>(&right.data));
++            result.data = left.data - right.data;
++            result.kind = 2;
++        }
++        else if (right.kind == 3)
++        {
++            *reinterpret_cast<float*>(&right.data) = *reinterpret_cast<float*>(&left.data) - *reinterpret_cast<float*>(&right.data);
++            result = right;
++        }
++        else
++        {
++            *reinterpret_cast<float*>(&result.data) = *reinterpret_cast<float*>(&left.data) - static_cast<float>(right.data);
++            result.kind = 3;
++        }
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, result);
++        break;
++    }
++    case 8:
++    {
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue left;
++        left = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->left_00));
++        WorldScriptValue number;
++        number.data = left.data;
++        WorldScriptValue right;
++        right = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->right_08));
++        WorldScriptValue result;
++        if (left.kind == 2)
++        {
++            if (right.kind == 3)
++                right.data = static_cast<int>(*reinterpret_cast<float*>(&right.data));
++            result.data = left.data / right.data;
++            result.kind = 2;
++        }
++        else
++        {
++            if (right.kind == 3)
++                *reinterpret_cast<float*>(&result.data) = *reinterpret_cast<float*>(&number.data) / *reinterpret_cast<float*>(&right.data);
++            else
++                *reinterpret_cast<float*>(&result.data) = *reinterpret_cast<float*>(&number.data) / static_cast<float>(right.data);
++            result.kind = 3;
++        }
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, result);
++        break;
++    }
++    case 9:
++    {
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        WorldScriptValue left;
++        left = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->left_00));
++        WorldScriptValue number;
++        number.data = left.data;
++        WorldScriptValue right;
++        right = window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->right_08));
++        WorldScriptValue result;
++        if (left.kind == 2)
++        {
++            if (right.kind == 3)
++                right.data = static_cast<int>(*reinterpret_cast<float*>(&right.data));
++            result.data = left.data * right.data;
++            result.kind = 2;
++        }
++        else
++        {
++            if (right.kind == 3)
++                *reinterpret_cast<float*>(&result.data) = *reinterpret_cast<float*>(&number.data) * *reinterpret_cast<float*>(&right.data);
++            else
++                *reinterpret_cast<float*>(&result.data) = *reinterpret_cast<float*>(&number.data) * static_cast<float>(right.data);
++            result.kind = 3;
++        }
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, result);
++        break;
++    }
++    case 10:
++    {
++        WorldActionArithmeticData* data = static_cast<WorldActionArithmeticData*>(data_08);
++        window_deactivation_state->WriteScriptValue(data->left_00.kind, data->left_00.data, window_deactivation_state->ReadScriptValue(*reinterpret_cast<const WorldScriptValue*>(&data->right_08)));
++        break;
++    }
++    case 11:
++        window_audio_state->PlaySoundAtLevel(static_cast<WorldActionSoundData*>(data_08)->name_00, 1.0f, 1, 0.0f);
++        break;
++    case 12:
++    {
++        ScreenModeCommand command(0, 0, 0, 0, 0);
++        if (window_deactivation_state->loading_438)
++            break;
++        WorldActionCreateData* data = static_cast<WorldActionCreateData*>(data_08);
++        command = ScreenModeCommand(-2, -2, 0, 0, data->kind_00);
++        if (data->kind_00 == 3)
++        {
++            ScreenEntityPlacement placement;
++            for (int i = 0; i < data->count_18; i++)
++            {
++                strcpy(placement.name, data->name_04);
++                if (data->point_0c.x < 0 && data->point_0c.y < 0)
++                {
++                    ScreenWorldPosition position;
++                    position.x = (rand() * (1.0f / 32767)) * 3998.0f + 1.0f;
++                    position.y = (rand() * (1.0f / 32767)) * 7998.0f + 1.0f;
++                    position.z = 0.0f;
++                    ScreenPoint tile;
++                    tile = overlay_map->WorldToTile(&position);
++                    while (!IsScriptTile(tile))
++                    {
++                        position.x = (rand() * (1.0f / 32767)) * 3998.0f + 1.0f;
++                        position.y = (rand() * (1.0f / 32767)) * 7998.0f + 1.0f;
++                        position.z = 0.0f;
++                        tile = overlay_map->WorldToTile(&position);
++                    }
++                    placement.position.x = position.x;
++                    placement.position.y = position.y;
++                }
++                else
++                {
++                    placement.position.x = static_cast<float>(data->point_0c.x);
++                    placement.position.y = static_cast<float>(data->point_0c.y);
++                }
++                screen_mode_commands->QueuePlacement(&command, &placement);
++            }
++        }
++        else if (data->kind_00 == 2)
++        {
++            ScreenBuildingPlacement placement;
++            strcpy(placement.name, data->name_04);
++            placement.tile = ScreenPoint(data->point_0c.x, data->point_0c.y);
++            placement.rotation = data->rotation_14;
++            memcpy(placement.values_4c, data->values_1c, sizeof(placement.values_4c));
++            placement.word_60 = data->word_30;
++            placement.value_64 = data->value_34;
++            placement.word_68 = data->word_38;
++            placement.byte_6c = data->flag_3c;
++            screen_mode_commands->QueuePlacement(&command, &placement);
++        }
++        else if (data->kind_00 == 1)
++        {
++            ScreenSceneryPlacement placement;
++            placement.word_4c = -2;
++            strcpy(placement.name, data->name_04);
++            strcpy(placement.model, data->model_08);
++            placement.enabled = 1;
++            placement.rotation = static_cast<unsigned char>(data->rotation_14);
++            for (int i = 0; i < data->count_18; i++)
++            {
++                if (data->point_0c.x < 0 && data->point_0c.y < 0)
++                {
++                    ScreenWorldPosition position;
++                    position.x = (rand() * (1.0f / 32767)) * 3998.0f + 1.0f;
++                    position.y = (rand() * (1.0f / 32767)) * 7998.0f + 1.0f;
++                    position.z = 0.0f;
++                    ScreenPoint tile;
++                    tile = CopyTile(overlay_map->WorldToTile(&position));
++                    while (!IsScriptTile(tile))
++                    {
++                        position.x = (rand() * (1.0f / 32767)) * 3998.0f + 1.0f;
++                        position.y = (rand() * (1.0f / 32767)) * 7998.0f + 1.0f;
++                        position.z = 0.0f;
++                        tile = CopyTile(overlay_map->WorldToTile(&position));
++                    }
++                    placement.tile = CopyTile(tile);
++                }
++                else
++                    placement.tile = CopyTile(data->point_0c);
++                screen_mode_commands->QueuePlacement(&command, &placement);
++            }
++        }
++        else
++            StartupFatal("WorldCommand::PerformCommand - Invalid Creation Message");
++        break;
++    }
++    case 13:
++    {
++        if (window_deactivation_state->loading_438)
++            break;
++        WorldActionStripData* data = static_cast<WorldActionStripData*>(data_08);
++        ScreenPoint point = CopyTile(data->point_00);
++        for (int i = 0; i < data->count_0c; i++)
++        {
++            ScreenTerrainCell* cell = ScriptCell(screen_terrain_grid, point);
++            cell->flags_48 |= 0x10000080;
++            world_cursor_names->UpdateTile(point.x, point.y, 0);
++            screen_terrain_grid->Step(point, data->direction_08, &point);
++        }
++        break;
++    }
++    case 14:
++    {
++        if (window_deactivation_state->loading_438)
++            break;
++        WorldActionStripData* data = static_cast<WorldActionStripData*>(data_08);
++        ScreenPoint point = CopyTile(data->point_00);
++        for (int i = 0; i < data->count_0c; i++)
++        {
++            ScreenTerrainCell* cell = ScriptCell(screen_terrain_grid, point);
++            cell->flags_48 |= 0x7000;
++            world_cursor_names->UpdateTile(point.x, point.y, 0);
++            screen_terrain_grid->Step(point, data->direction_08, &point);
++        }
++        break;
++    }
++    case 15:
++    {
++        WorldActionNamedData* data = static_cast<WorldActionNamedData*>(data_08);
++        world_subsystem_3c->AddScript(data->name_00, data->text_04);
++        break;
++    }
++    case 16:
++    {
++        WorldActionRouteData* data = static_cast<WorldActionRouteData*>(data_08);
++        ScreenTerrainRouteNode* route = new ScreenTerrainRouteNode(data->points_08, data->count_04, data->words_0c[0], data->words_0c[1], data->words_0c[2], data->words_0c[3], data->words_0c[4], data->words_0c[5], data->words_0c[6], data->words_0c[7], 10);
++        if (data->kind_00 == 1)
++            screen_terrain_grid->AppendFirstRoute(route);
++        else
++            screen_terrain_grid->AppendSecondRoute(route);
++        break;
++    }
++    case 17:
++    {
++        WorldActionBoatPointData* data = static_cast<WorldActionBoatPointData*>(data_08);
++        CurrentScreenTerrain()->AddArrivalRoutePoint(data->position_00, data->word_0c);
++        break;
++    }
++    case 21:
++    {
++        WorldActionEntryData* data = static_cast<WorldActionEntryData*>(data_08);
++        window_deactivation_state->AddScriptEntry(data->kind_08, data->first_00, data->second_04);
++        break;
++    }
++    case 18:
++    {
++        WorldActionEndpointData* data = static_cast<WorldActionEndpointData*>(data_08);
++        CurrentScreenTerrain()->SetArrivalPosition(data->position_00, data->heading_14, data->tile_0c);
++        break;
++    }
++    case 19:
++    {
++        WorldActionEndpointData* data = static_cast<WorldActionEndpointData*>(data_08);
++        CurrentScreenTerrain()->SetDeparturePosition(data->position_00, data->heading_14, data->tile_0c);
++        break;
++    }
++    case 20:
++    {
++        WorldActionTransportData* data = static_cast<WorldActionTransportData*>(data_08);
++        WorldTransportRecord record;
++        record.count_5a4 = data->count_5b0;
++        record.kind_00 = data->kind_0c;
++        record.repeat_5b0 = data->repeat_08;
++        record.time_5a8 = data->time_00;
++        record.day_5ac = data->day_04;
++        for (unsigned int i = 0; i < 20; ++i)
++        {
++            strcpy(record.names_54[i], data->names_10[i]);
++            record.counts_554[i] = data->counts_510[i];
++            record.random_04[i] = data->random_560[i];
++        }
++        window_deactivation_state->transport_24->Schedule(&record);
++        break;
++    }
++    case 22:
++    {
++        WorldEventRecord* data = static_cast<WorldEventRecord*>(data_08);
++        WorldEventRecord record;
++        record.kind_00 = data->kind_00;
++        record.bounds_04 = data->bounds_04;
++        record.duration_14 = data->duration_14;
++        record.time_18 = data->time_18;
++        record.day_1c = data->day_1c;
++        record.count_20 = data->count_20;
++        record.value_24 = data->value_24;
++        record.catalog_index_28 = data->catalog_index_28;
++        record.replacement_2c = data->replacement_2c;
++        record.value_30 = data->value_30;
++        if (data->data_34)
++        {
++            char* copy = new char[strlen(static_cast<const char*>(data->data_34)) + 1];
++            record.data_34 = copy;
++            strcpy(copy, static_cast<const char*>(data->data_34));
++        }
++        else
++            record.data_34 = 0;
++        world_subsystem_44->AddEvent(record);
++        break;
++    }
++    case 23:
++    {
++        WorldWeatherEvent* data = static_cast<WorldWeatherEvent*>(data_08);
++        WorldWeatherEvent event;
++        event.day_08 = data->day_08;
++        event.time_04 = data->time_04;
++        event.kind_00 = data->kind_00;
++        memcpy(event.values_0c, data->values_0c, sizeof(event.values_0c));
++        variable_weather->AddEvent(event);
++        break;
++    }
++    case 24:
++    {
++        WorldActionPositionData* data = static_cast<WorldActionPositionData*>(data_08);
++        screen_manager->word_98 = -1;
++        CurrentOverlayMap()->MoveView(data->position_00, data->duration_0c);
++        break;
++    }
++    case 25:
++    {
++        WorldActionNamedData* data = static_cast<WorldActionNamedData*>(data_08);
++        screen_manager->RequestNamedScreen(data->name_00, data->text_04, 0, 1);
++        break;
++    }
++    case 2:
++    {
++        if (window_deactivation_state->loading_438)
++            break;
++        WorldActionStateData* data = static_cast<WorldActionStateData*>(data_08);
++        WorldSubsystem20* controller = window_deactivation_state->subsystem_20;
++        const char* name = data->name_00;
++        unsigned int index = -1;
++        unsigned int i = 0;
++        for (; i < controller->count_32c; ++i)
++        {
++            if (strcmp(controller->names_330[i], name) == 0)
++            {
++                index = i;
++                break;
++            }
++        }
++        // Retail checks the search cursor, leaving an unmatched index at -1.
++        if (i == static_cast<unsigned int>(-1))
++            StartupFatal("Invalid State in WorldScript");
++        ScreenModeCommand command;
++        command.words[0] = -2;
++        command.words[1] = -2;
++        command.words[2] = 3;
++        command.words[3] = 0;
++        command.words[4] = index;
++        float delay = data->delay_04;
++        if (delay != 0.0f)
++            screen_mode_commands->QueueDelayed(&command, delay);
++        else
++            screen_mode_commands->QueueCommand(&command);
++        break;
++    }
++    case 26:
++        StartupFatal("WorldCommand::PerformCommands - An Undefiened command has been called");
++        break;
++    }
++}
+diff --git a/targets/beachlife-uk-1.1.d/004db4b0.json b/targets/beachlife-uk-1.1.d/004db4b0.json
+new file mode 100644
+index 0000000..8d1c133
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/004db4b0.json
+@@ -0,0 +1,16 @@
++{
++  "functions": [
++    {
++      "address": "0x004db4b0",
++      "size": 4053,
++      "name": "WorldSubsystem20::Action::Update",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment and its inline jump table."
++    }
++  ],
++  "source_compile_options": {
++    "match_004db4b0.cpp": [
++      "/Ob1",
++      "/GX"
++    ]
++  }
++}

@@ -353,6 +353,25 @@ class LifetimeIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not defined only'):
             matching.verify_lifetime_identity_links(folder, [record], folder / 'BeachLife.map')
 
+    def test_runtime_old_names_alias_only_underscore_imports(self):
+        self.assertEqual(matching.game_runtime_old_names({}), [])
+        self.assertEqual(matching.game_runtime_old_names({'runtime_old_names': ['stricmp', 'strdup']}),
+                         ['strdup', 'stricmp'])
+        for value in ('stricmp', ['stricmp', 'stricmp'], ['_stricmp'], ['stricmp@8'], [''], [1]):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, 'runtime_old_names'):
+                    matching.game_runtime_old_names({'runtime_old_names': value})
+        imports = {'MSVCRT.dll': {'_stricmp': '0x4f3150', 'strdup': '0x4f3154', '_strdup': '0x4f3158'}}
+        with patch.object(matching, 'pe_imports', return_value=imports):
+            self.assertEqual(matching.verify_runtime_old_names(Path('original.exe'), ['stricmp']),
+                             {'stricmp': {'_stricmp': '0x4f3150'}})
+            for name in ('strdup', 'strlwr'):
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(ValueError, 'underscore form of ' + name):
+                        matching.verify_runtime_old_names(Path('original.exe'), [name])
+        with patch.object(matching, 'pe_imports', side_effect=AssertionError('unexpected read')):
+            self.assertEqual(matching.verify_runtime_old_names(Path('original.exe'), []), {})
+
     def test_runtime_cdecl_imports_come_only_from_the_original_import_table(self):
         self.assertEqual(matching.game_runtime_cdecl_imports({}), [])
         self.assertEqual(matching.game_runtime_cdecl_imports({'runtime_cdecl_imports': ['modf', '_CIfmod']}),

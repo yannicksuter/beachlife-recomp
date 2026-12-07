@@ -1,0 +1,371 @@
+diff --git a/src/startup_world_cleaning_assignments.cpp b/src/startup_world_cleaning_assignments.cpp
+index debaa35da59953ae323c74a8884205ead597227d..288728a5f53c6a17f29a94796caff1de5b26eb8a 100644
+--- a/src/startup_world_cleaning_assignments.cpp
++++ b/src/startup_world_cleaning_assignments.cpp
+@@ -10,6 +10,15 @@ static Record* CleaningRecord(CircularListNode* node)
+     return reinterpret_cast<Record*>(static_cast<CircularListValueNode*>(node)->entry);
+ }
+ 
++// The node of the record with this id, or the list head.
++template <class Record, class List>
++static CircularListNode* FindCleaningNode(List& list, unsigned int id)
++{
++    return FindPointerListRecord(list.Begin(), list.End(), [id](CircularListNode* node)
++        { return static_cast<unsigned int>(CleaningRecord<Record>(node)->id_00) == id; })
++        .node;
++}
++
+ // FUNCTION: BEACHLIFE 0x0041fcf0
+ void WorldCleaningManager::AddAssignment(unsigned int id, unsigned char urgent)
+ {
+@@ -48,25 +57,16 @@ unsigned int WorldCleaningManager::ObjectTask(unsigned int id)
+     variable_world->FindObject(id);
+     if (!variable_world->CountType(11))
+         return 1;
+-    CircularListIterator list_iterator_5;
+-    list_iterator_5.node = assignments_08.head->next;
+-    CircularListIterator list_iterator_6;
+-    list_iterator_6.node = assignments_08.head;
+-    CircularListNode* node = FindPointerListRecord(list_iterator_5, list_iterator_6, [id](CircularListNode* node)
+-        { return static_cast<unsigned int>(CleaningRecord<WorldCleaningAssignment>(node)->id_00) == id; })
+-                                 .node;
++    CircularListNode* node = FindCleaningNode<WorldCleaningAssignment>(assignments_08, id);
+     if (node != assignments_08.head)
+-        return CleaningRecord<WorldCleaningAssignment>(node)->flag_04 ? 5 : 4;
+-    CircularListIterator list_iterator_7;
+-    list_iterator_7.node = requests_00.head->next;
+-    CircularListIterator list_iterator_8;
+-    list_iterator_8.node = requests_00.head;
+-    return FindPointerListRecord(list_iterator_7, list_iterator_8, [id](CircularListNode* node)
+-               { return static_cast<unsigned int>(CleaningRecord<WorldCleaningRequest>(node)->id_00) == id; })
+-                       .node
+-                != requests_00.head
+-             ? 3
+-             : 2;
++    {
++        WorldCleaningAssignment* assignment = CleaningRecord<WorldCleaningAssignment>(node);
++        if (assignment->flag_04)
++            return 5;
++        if (!assignment->flag_04)
++            return 4;
++    }
++    return FindCleaningNode<WorldCleaningRequest>(requests_00, id) != requests_00.head ? 3 : 2;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x00420360
+diff --git a/src/startup_world_lifeguard_patrol.cpp b/src/startup_world_lifeguard_patrol.cpp
+index a4e507b54ee6571eb349151cd57f51011c4d2bec..8b980a5e90b78b6896a7116ca177013d4f55b678 100644
+--- a/src/startup_world_lifeguard_patrol.cpp
++++ b/src/startup_world_lifeguard_patrol.cpp
+@@ -59,33 +59,55 @@ void WorldLifeguardEntity::PatrolBeach()
+     ScreenPoint last = beach_route_780->Bounds()[3];
+     float width = static_cast<float>(last.x - first.x);
+     float left = static_cast<float>(first.x);
+-    int x = static_cast<int>(static_cast<float>(std::rand()) * 0.000030518509447574615f * width + left);
++    // Retail keeps the random products unrounded up to the truncation (fild; fmul; fmul; fadd; _ftol).
++    long double random_x = static_cast<long double>(std::rand()) * 0.000030518509447574615f;
++    int x = static_cast<int>(random_x * width + left);
+     float height = static_cast<float>(last.y - first.y);
+     float top = static_cast<float>(first.y);
+-    int y = static_cast<int>(static_cast<float>(std::rand()) * 0.000030518509447574615f * height + top);
+-    for (;;)
++    long double random_y = static_cast<long double>(std::rand()) * 0.000030518509447574615f;
++    int y = static_cast<int>(random_y * height + top);
++    // Pick random points inside the route bounds until one lands on an open beach tile.
++    unsigned int flags = screen_terrain_grid->cells_0c[(static_cast<unsigned int>(y) % screen_terrain_grid->height_08) * screen_terrain_grid->width_04 + static_cast<unsigned int>(x) % screen_terrain_grid->width_04].flags_48;
++    while (!(flags & 2) || (flags & 0x10))
+     {
+-        unsigned int index = (static_cast<unsigned int>(y) % screen_terrain_grid->height_08) * screen_terrain_grid->width_04
+-                           + static_cast<unsigned int>(x) % screen_terrain_grid->width_04;
+-        unsigned int flags = screen_terrain_grid->cells_0c[index].flags_48;
+-        if ((flags & 2) && !(flags & 0x10))
+-            break;
+-        x = static_cast<int>(static_cast<float>(std::rand()) * 0.000030518509447574615f * width + left);
+-        y = static_cast<int>(static_cast<float>(std::rand()) * 0.000030518509447574615f * height + top);
++        random_x = static_cast<long double>(std::rand()) * 0.000030518509447574615f;
++        x = static_cast<int>(random_x * width + left);
++        random_y = static_cast<long double>(std::rand()) * 0.000030518509447574615f;
++        y = static_cast<int>(random_y * height + top);
++        flags = screen_terrain_grid->cells_0c[(static_cast<unsigned int>(y) % screen_terrain_grid->height_08) * screen_terrain_grid->width_04 + static_cast<unsigned int>(x) % screen_terrain_grid->width_04].flags_48;
+     }
+-    ScreenWorldPosition position = screen_terrain_grid->TileOrigin(ScreenPoint(x, y));
+-    ScreenModeCommand command;
+-    command.words[0] = id_28;
+-    command.words[1] = id_28;
++    ScreenWorldPosition position;
++    position = screen_terrain_grid->TileOrigin(ScreenPoint(x, y));
+     if (word_820 < 10)
++    {
++        ScreenModeCommand command;
++        command.words[0] = id_28;
++        command.words[1] = id_28;
+         command.words[2] = 8;
++        command.words[3] = static_cast<int>(position.x);
++        command.words[4] = static_cast<int>(position.y);
++        screen_mode_commands->QueueCommand(&command);
++    }
++    else if (word_820 == 20)
++    {
++        word_820 = 0;
++        ScreenModeCommand command;
++        command.words[0] = id_28;
++        command.words[1] = id_28;
++        command.words[2] = 13;
++        command.words[3] = static_cast<int>(position.x);
++        command.words[4] = static_cast<int>(position.y);
++        screen_mode_commands->QueueCommand(&command);
++    }
+     else
+     {
+-        unsigned int mode = word_820;
+         word_820 = 0;
+-        command.words[2] = mode == 20 ? 0x0d : 5;
++        ScreenModeCommand command;
++        command.words[0] = id_28;
++        command.words[1] = id_28;
++        command.words[2] = 5;
++        command.words[3] = static_cast<int>(position.x);
++        command.words[4] = static_cast<int>(position.y);
++        screen_mode_commands->QueueCommand(&command);
+     }
+-    command.words[3] = static_cast<int>(position.x);
+-    command.words[4] = static_cast<int>(position.y);
+-    screen_mode_commands->QueueCommand(&command);
+ }
+diff --git a/src/startup_world_repair_assignments.cpp b/src/startup_world_repair_assignments.cpp
+index 6f63f9b0f87d3266b7a036527dbe1be9b79f4989..06eeb42e2b60a6aa3ca70cdfac4154dc309b4b4f 100644
+--- a/src/startup_world_repair_assignments.cpp
++++ b/src/startup_world_repair_assignments.cpp
+@@ -229,76 +229,94 @@ static double RepairDistanceSquared(VariableEntity* entity, const ScreenWorldPos
+     return z * z + y * y + x * x;
+ }
+ 
++static WorldRepairAssignment* RepairAssignment(CircularListNode* node)
++{
++    return static_cast<WorldRepairNode<WorldRepairAssignment>*>(node)->entry;
++}
++
++static WorldRepairEntry* RepairEntry(CircularListNode* node)
++{
++    return static_cast<WorldRepairNode<WorldRepairEntry>*>(node)->entry;
++}
++
++static void EraseRepairNode(CircularListNode* node)
++{
++    CircularListIterator erased;
++    erased.node = node;
++    ErasePointerListNode<WorldRepairNode<WorldRepairEntry> >(erased);
++}
++
+ // FUNCTION: BEACHLIFE 0x00436920
+ unsigned int WorldRepairManager::FindBetterJob(const ScreenWorldPosition* position, unsigned int id, unsigned int* result_type)
+ {
+-    CircularListIterator list_iterator_15;
+-    list_iterator_15.node = assignments_10.head->next;
+-    CircularListIterator list_iterator_16;
+-    list_iterator_16.node = assignments_10.head;
+-    CircularListNode* current_node = FindPointerListRecord(list_iterator_15, list_iterator_16, [id](CircularListNode* node)
+-        { return static_cast<unsigned int>(static_cast<WorldRepairNode<WorldRepairAssignment>*>(node)->entry->id_00) == id; })
+-                                         .node;
+-    if (current_node == assignments_10.head)
+-        return static_cast<unsigned int>(-1);
+-    WorldRepairAssignment* current = static_cast<WorldRepairNode<WorldRepairAssignment>*>(current_node)->entry;
+-    if (current->word_08 == 3 && current->flag_05)
+-        return static_cast<unsigned int>(-1);
+-    float distance = static_cast<float>(RepairDistanceSquared(variable_world->FindObject(id), position));
++    VariableEntity* entity;
+     WorldRepairSelection selection;
+-    selection.flags_00[0] = 0;
+-    selection.flags_00[1] = 0;
+-    selection.flags_00[2] = 0;
+-    SelectJobs(&selection, position, current->word_08);
+-    if (selection.flags_00[0])
++    CircularListNode* node = FindRepairNode<WorldRepairAssignment>(assignments_10, id);
++    if (node != assignments_10.head)
+     {
+-        CircularListNode* node = selection.nodes_04[0];
+-        WorldRepairEntry* entry = static_cast<WorldRepairNode<WorldRepairEntry>*>(node)->entry;
+-        unsigned int candidate = entry->id_00;
+-        WorldStaticEntity* entity = 0;
+-        bool replace = !current->flag_05;
+-        if (!replace)
+-        {
+-            entity = variable_world->FindObject(candidate)->AsStatic();
+-            double candidate_distance = RepairDistanceSquared(entity, position);
+-            replace = candidate_distance < distance || std::isnan(candidate_distance) || std::isnan(distance);
+-        }
+-        if (replace)
++        if (RepairAssignment(node)->word_08 != 3 || !RepairAssignment(node)->flag_05)
+         {
+-            RequeueAssignment(id, current->word_08);
+-            AddAssignment(candidate, 1, entry->word_14);
+-            *result_type = entry->word_14;
+-            if (!entity)
+-                entity = variable_world->FindObject(candidate)->AsStatic();
+-            entity->SetRepairAssigned(1);
+-            ::operator delete(static_cast<WorldRepairNode<WorldRepairEntry>*>(node)->entry);
+-            CircularListIterator erased;
+-            erased.node = node;
+-            ErasePointerListNode<WorldRepairNode<WorldRepairEntry> >(erased);
+-            return candidate;
++            float distance = static_cast<float>(RepairDistanceSquared(variable_world->FindObject(id), position));
++            selection.flags_00[0] = selection.flags_00[1] = selection.flags_00[2] = 0;
++            SelectJobs(&selection, position, RepairAssignment(node)->word_08);
++            if (selection.flags_00[0])
++            {
++                unsigned int candidate = RepairEntry(selection.nodes_04[0])->id_00;
++                if (RepairAssignment(node)->flag_05)
++                {
++                    entity = variable_world->FindObject(candidate);
++                    if (!(RepairDistanceSquared(entity, position) >= distance))
++                    {
++                        RequeueAssignment(id, RepairAssignment(node)->word_08);
++                        AddAssignment(candidate, 1, RepairEntry(selection.nodes_04[0])->word_14);
++                        *result_type = RepairEntry(selection.nodes_04[0])->word_14;
++                        entity->AsStatic()->SetRepairAssigned(1);
++                        ::operator delete(RepairEntry(selection.nodes_04[0]));
++                        EraseRepairNode(selection.nodes_04[0]);
++                        return candidate;
++                    }
++                }
++                else
++                {
++                    RequeueAssignment(id, RepairAssignment(node)->word_08);
++                    AddAssignment(candidate, 1, RepairEntry(selection.nodes_04[0])->word_14);
++                    *result_type = RepairEntry(selection.nodes_04[0])->word_14;
++                    variable_world->FindObject(candidate)->AsStatic()->SetRepairAssigned(1);
++                    ::operator delete(RepairEntry(selection.nodes_04[0]));
++                    EraseRepairNode(selection.nodes_04[0]);
++                    return candidate;
++                }
++            }
++            if ((selection.flags_00[1] || selection.flags_00[2]) && !RepairAssignment(node)->flag_05)
++            {
++                CircularListNode* best;
++                if (selection.flags_00[1])
++                    best = selection.nodes_04[1];
++                else
++                    best = selection.nodes_04[2];
++                if (static_cast<unsigned int>(RepairEntry(best)->word_14) >= static_cast<unsigned int>(RepairAssignment(node)->word_08))
++                {
++                    unsigned int candidate = RepairEntry(best)->id_00;
++                    if (candidate != id)
++                    {
++                        entity = variable_world->FindObject(candidate);
++                        if (!(RepairDistanceSquared(entity, position) >= distance)
++                            || static_cast<unsigned int>(RepairEntry(best)->word_14) > static_cast<unsigned int>(RepairAssignment(node)->word_08))
++                        {
++                            RequeueAssignment(id, RepairAssignment(node)->word_08);
++                            AddAssignment(candidate, 0, RepairEntry(best)->word_14);
++                            *result_type = RepairEntry(best)->word_14;
++                            entity->AsStatic()->SetRepairAssigned(1);
++                            ::operator delete(RepairEntry(best));
++                            EraseRepairNode(best);
++                            return candidate;
++                        }
++                    }
++                }
++            }
+         }
+     }
+-    if ((!selection.flags_00[1] && !selection.flags_00[2]) || current->flag_05)
+-        return static_cast<unsigned int>(-1);
+-    CircularListNode* node = selection.nodes_04[selection.flags_00[1] ? 1 : 2];
+-    WorldRepairEntry* entry = static_cast<WorldRepairNode<WorldRepairEntry>*>(node)->entry;
+-    unsigned int candidate = entry->id_00;
+-    if (static_cast<unsigned int>(entry->word_14) < static_cast<unsigned int>(current->word_08) || candidate == id)
+-        return static_cast<unsigned int>(-1);
+-    WorldStaticEntity* entity = variable_world->FindObject(candidate)->AsStatic();
+-    double candidate_distance = RepairDistanceSquared(entity, position);
+-    if (!(candidate_distance < distance || std::isnan(candidate_distance) || std::isnan(distance))
+-        && static_cast<unsigned int>(entry->word_14) <= static_cast<unsigned int>(current->word_08))
+-        return static_cast<unsigned int>(-1);
+-    RequeueAssignment(id, current->word_08);
+-    AddAssignment(candidate, 0, entry->word_14);
+-    *result_type = entry->word_14;
+-    entity->SetRepairAssigned(1);
+-    ::operator delete(static_cast<WorldRepairNode<WorldRepairEntry>*>(node)->entry);
+-    CircularListIterator erased;
+-    erased.node = node;
+-    ErasePointerListNode<WorldRepairNode<WorldRepairEntry> >(erased);
+-    return candidate;
++    return static_cast<unsigned int>(-1);
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x004910c0
+diff --git a/src/startup_world_repair_status.cpp b/src/startup_world_repair_status.cpp
+index 17f6748172a23f070dc7029123292fa6e90090bf..d3dd136aef6816c111e78f93d79415431044a2fa 100644
+--- a/src/startup_world_repair_status.cpp
++++ b/src/startup_world_repair_status.cpp
+@@ -27,26 +27,31 @@ unsigned int WorldRepairManager::ObjectStatus(unsigned int id)
+     VariableEntity* entity = variable_world->FindObject(id);
+     if (!variable_world->CountType(8))
+         return 0;
+-    WorldRepairList& list = entity->kind_2c == 2 ? repairs_00 : pending_08;
+-    CircularListIterator list_iterator_1;
+-    list_iterator_1.node = assignments_10.head->next;
+-    CircularListIterator list_iterator_2;
+-    list_iterator_2.node = assignments_10.head;
+-    CircularListNode* node = FindPointerListRecord(list_iterator_1, list_iterator_2, [id](CircularListNode* node)
+-        { return static_cast<unsigned int>(static_cast<WorldRepairNode<WorldRepairAssignment>*>(node)->entry->id_00) == id; })
+-                                 .node;
+-    if (node != assignments_10.head)
+-        return static_cast<WorldRepairNode<WorldRepairAssignment>*>(node)->entry->flag_04 ? 6 : 5;
+-    CircularListIterator list_iterator_3;
+-    list_iterator_3.node = list.head->next;
+-    CircularListIterator list_iterator_4;
+-    list_iterator_4.node = list.head;
+-    node = FindPointerListRecord(list_iterator_3, list_iterator_4, [id](CircularListNode* node)
+-        { return static_cast<unsigned int>(static_cast<WorldRepairNode<WorldRepairEntry>*>(node)->entry->id_00) == id; })
+-               .node;
+-    if (node == list.head)
++    WorldRepairList* list = entity->kind_2c == 2 ? &repairs_00 : &pending_08;
++    CircularListNode* assignment = FindRepairNode<WorldRepairAssignment>(assignments_10, id);
++    if (assignment != assignments_10.head)
++    {
++        WorldRepairAssignment* record = static_cast<WorldRepairNode<WorldRepairAssignment>*>(assignment)->entry;
++        if (record->flag_04)
++            return 6;
++        if (!record->flag_04)
++            return 5;
++    }
++    CircularListNode* repair = FindRepairNode<WorldRepairEntry>(*list, id);
++    switch (entity->kind_2c)
++    {
++    case 1:
++        if (repair == list->head && !entity->AsScenery()->word_a4)
++            return 2;
++        break;
++    case 2:
++        if (repair == list->head && !entity->AsBuilding()->power_state_33c)
++            return 2;
++        break;
++    }
++    if (repair == list->head)
+         return 2;
+-    return static_cast<WorldRepairNode<WorldRepairEntry>*>(node)->entry->word_14 == 2 ? 3 : 4;
++    return static_cast<WorldRepairNode<WorldRepairEntry>*>(repair)->entry->word_14 != 2 ? 4 : 3;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x00436c70
+diff --git a/src/startup_world_repairs.h b/src/startup_world_repairs.h
+index e0fda12af5544ba6fdecae61c1997828bcc65958..f89c49f208e3c668467e3c9c1ff15ba0e39c954d 100644
+--- a/src/startup_world_repairs.h
++++ b/src/startup_world_repairs.h
+@@ -44,6 +44,16 @@ struct WorldRepairAssignmentList
+     CircularListIterator Insert(CircularListIterator position, WorldRepairAssignment* const& entry); // 0x00437ce0.
+ };
+ 
++// The node of the record with this id in a repair list, or the list head.
++template <class Entry, class List>
++inline CircularListNode* FindRepairNode(List& list, unsigned int id)
++{
++    CircularListNode* node = list.head->next;
++    while (node != list.head && static_cast<unsigned int>(static_cast<WorldRepairNode<Entry>*>(node)->entry->id_00) != id)
++        node = node->next;
++    return node;
++}
++
+ struct WorldRepairSelection
+ {
+     unsigned char flags_00[3];

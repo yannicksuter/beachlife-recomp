@@ -1,0 +1,371 @@
+diff --git a/src/startup_world_motion_progress.cpp b/src/startup_world_motion_progress.cpp
+index fb0c08ca6e2b3b0d264dc7e533c7e755c5915a59..7f68136ba1d12e2d39cc11c066ebcb9c59be7df1 100644
+--- a/src/startup_world_motion_progress.cpp
++++ b/src/startup_world_motion_progress.cpp
+@@ -19,6 +19,45 @@ static void QueueMotionState(WorldMovingEntity* entity, unsigned int kind, unsig
+         screen_mode_commands->QueueDelayed(&command, 0.01f);
+ }
+ 
++static void QueueStopState(WorldMovingEntity* entity)
++{
++    ScreenModeCommand command;
++    command.words[0] = entity->id_28;
++    command.words[1] = entity->id_28;
++    command.words[2] = 22;
++    command.words[3] = 0;
++    command.words[4] = 0;
++    command.words[5] = entity->state_3c;
++    entity->flag_e4 = 0;
++    entity->word_e8 = 0;
++    if (entity->kind_2c == 3)
++        entity->Unknown24(command, 0.01f);
++    else
++        screen_mode_commands->QueueDelayed(&command, 0.01f);
++}
++
++static unsigned int MotionTileFlags(ScreenTerrainGrid* grid, ScreenPoint tile)
++{
++    return grid->cells_0c[grid->TileIndex(tile.x, tile.y)].flags_48;
++}
++
++// Distance from the motion position to the steering target, rounded only at the root's argument.
++static float MotionTargetDistance(const WorldMovingEntity* entity)
++{
++    long double x = static_cast<long double>(entity->motion_64[0]) - entity->target_84[0];
++    long double y = static_cast<long double>(entity->motion_64[1]) - entity->target_84[1];
++    return WorldSquareRoot(static_cast<float>(y * y + x * x));
++}
++
++// Adds an offset to a stored two-component force and returns the new length.
++static float AddMotionForce(float* force, const ScreenMapPosition& offset)
++{
++    ScreenMapPosition sum = ScreenMapPosition { force[0], force[1] } + offset;
++    force[0] = sum.x;
++    force[1] = sum.y;
++    return WorldSquareRoot(static_cast<float>(static_cast<long double>(force[1]) * force[1] + static_cast<long double>(force[0]) * force[0]));
++}
++
+ // FUNCTION: BEACHLIFE 0x00483db0
+ void WorldMovingEntity::PrepareMove(ScreenModeCommand* command)
+ {
+@@ -64,19 +103,17 @@ bool WorldMovingEntity::IntegrateMotion(float step)
+         break;
+     case 3:
+     {
+-        float random_x = static_cast<float>(static_cast<long double>(std::rand() % 200 - 100) * 0.01f);
+-        float random_y = static_cast<float>(static_cast<long double>(std::rand() % 200 - 100) * 0.01f);
+-        ScreenMapPosition acceleration = ScreenMapPosition { motion_64[4], motion_64[5] } + ScreenMapPosition { random_x, random_y };
+-        motion_64[4] = acceleration.x;
+-        motion_64[5] = acceleration.y;
+-        float length = WorldSquareRoot(static_cast<float>(static_cast<long double>(motion_64[5]) * motion_64[5]
+-                                                          + static_cast<long double>(motion_64[4]) * motion_64[4]));
++        ScreenMapPosition offset = { 0.0f, 0.0f };
++        offset.x = static_cast<float>(static_cast<long double>(std::rand() % 200 - 100) * 0.01f);
++        offset.y = static_cast<float>(static_cast<long double>(std::rand() % 200 - 100) * 0.01f);
++        float length = AddMotionForce(motion_64 + 4, offset);
+         if (length > acceleration_7c)
+         {
+-            float ratio = static_cast<float>(static_cast<long double>(length) / acceleration_7c);
+-            acceleration = ScreenMapPosition { motion_64[4], motion_64[5] } / ratio;
+-            motion_64[4] = acceleration.x;
+-            motion_64[5] = acceleration.y;
++            float limit = acceleration_7c;
++            ScreenMapPosition scaled = { motion_64[4], motion_64[5] };
++            scaled = scaled / static_cast<float>(static_cast<long double>(length) / limit);
++            motion_64[4] = scaled.x;
++            motion_64[5] = scaled.y;
+         }
+         break;
+     }
+@@ -88,27 +125,33 @@ bool WorldMovingEntity::IntegrateMotion(float step)
+         break;
+     }
+     IntegrateVelocity(step);
+-    long double x = static_cast<long double>(motion_64[0]) - target_84[0];
+-    long double y = static_cast<long double>(motion_64[1]) - target_84[1];
+-    float distance = WorldSquareRoot(static_cast<float>(y * y + x * x));
+     if (word_a0 != 4)
+-        return !(distance >= value_f0);
+-    if (route_b8)
+-        return !(distance >= 1.5f);
+-    if (static_cast<long double>(distance) >= static_cast<int>(word_b0))
+-        return false;
+-    if (!flag_b4)
+     {
+-        ScreenModeCommand command;
+-        command.words[0] = id_28;
+-        command.words[1] = id_28;
+-        command.words[2] = 27;
+-        command.words[3] = 0;
+-        command.words[4] = 0;
+-        screen_mode_commands->QueueCommand(&command);
+-        flag_b4 = 1;
++        if (!(MotionTargetDistance(this) >= value_f0))
++            return true;
++    }
++    else if (route_b8)
++    {
++        if (!(MotionTargetDistance(this) >= 1.5f))
++            return true;
+     }
+-    return !variable_world->FindObject(word_ac)->AsMoving()->flag_5c;
++    else if (!(static_cast<long double>(MotionTargetDistance(this)) >= static_cast<int>(word_b0)))
++    {
++        if (!flag_b4)
++        {
++            ScreenModeCommand command;
++            command.words[0] = id_28;
++            command.words[1] = id_28;
++            command.words[2] = 27;
++            command.words[3] = 0;
++            command.words[4] = 0;
++            screen_mode_commands->QueueCommand(&command);
++            flag_b4 = 1;
++        }
++        if (!variable_world->FindObject(word_ac)->AsMoving()->flag_5c)
++            return true;
++    }
++    return false;
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x004835a0
+@@ -126,26 +169,25 @@ void WorldMovingEntity::AdvanceMotion()
+         if (flag_d4 && word_ec == 1)
+         {
+             WorldRoutePosition* route = static_cast<WorldRoutePosition*>(route_b8);
+-            ScreenPoint point = route->data_00->points_0c[route->index_08];
+-            ScreenMapPosition position = screen_terrain_grid->TileWorldPosition(point);
++            ScreenMapPosition position = screen_terrain_grid->TileWorldPosition(route->data_00->points_0c[route->index_08]);
+             float x = position.x - motion_64[0];
+             long double y = static_cast<long double>(position.y) - motion_64[1];
+             float rounded_y = static_cast<float>(y);
+             float length = WorldSquareRoot(static_cast<float>(y * y + static_cast<long double>(x) * x));
+             float reciprocal = MotionReciprocal(length);
+-            int direction = MotionDirection({ x * reciprocal, rounded_y * reciprocal }, 8);
+-            if (MotionWord(values_d8[1]) != static_cast<unsigned int>(direction))
++            int heading = MotionDirection({ x * reciprocal, rounded_y * reciprocal }, 8);
++            if (MotionWord(values_d8[1]) != static_cast<unsigned int>(heading))
+             {
+                 flag_5c = 0;
+                 ScreenModeCommand command;
+                 command.words[0] = id_28;
+                 command.words[1] = id_28;
+                 command.words[2] = 18;
+-                command.words[3] = direction;
++                command.words[3] = heading;
+                 command.words[4] = 0;
+                 screen_mode_commands->QueueDelayed(&command, 0.01f);
+             }
+-            values_d8[1] = MotionFloat(direction);
++            values_d8[1] = MotionFloat(heading);
+         }
+         if (result == 1)
+         {
+@@ -156,9 +198,8 @@ void WorldMovingEntity::AdvanceMotion()
+         if (!flags_d0[0])
+         {
+             WorldRoutePosition* route = static_cast<WorldRoutePosition*>(route_b8);
+-            ScreenPoint point = route->data_00->points_0c[route->index_08];
+-            unsigned int flags = screen_terrain_grid->cells_0c[screen_terrain_grid->TileIndex(point.x, point.y)].flags_48;
+-            if ((flags & 0x40000000u) && !(flags & 0x10))
++            if ((MotionTileFlags(screen_terrain_grid, route->data_00->points_0c[route->index_08]) & 0x40000000)
++                && !(MotionTileFlags(screen_terrain_grid, static_cast<WorldRoutePosition*>(route_b8)->data_00->points_0c[static_cast<WorldRoutePosition*>(route_b8)->index_08]) & 0x10))
+             {
+                 flags_d0[0] = 1;
+                 QueueMotionState(this, 23, static_cast<int>(position_30.x), static_cast<int>(position_30.y));
+@@ -172,8 +213,7 @@ void WorldMovingEntity::AdvanceMotion()
+         std::memcpy(&index, unknown_bd + 15, sizeof(index));
+         if (!unknown_bd[7])
+         {
+-            ++index;
+-            StoreMotionOpaqueWord(unknown_bd + 15, index);
++            StoreMotionOpaqueWord(unknown_bd + 15, ++index);
+             unsigned int count;
+             std::memcpy(&count, unknown_bd + 11, sizeof(count));
+             if (index != count)
+@@ -181,33 +221,43 @@ void WorldMovingEntity::AdvanceMotion()
+         }
+         else
+         {
+-            --index;
+-            StoreMotionOpaqueWord(unknown_bd + 15, index);
++            StoreMotionOpaqueWord(unknown_bd + 15, --index);
+             if (static_cast<int>(index) >= 0)
+                 return;
+         }
+         word_58 = 0;
+         flag_5c = 0;
+         flag_bc = 0;
+-        motion_64[2] = motion_64[3] = motion_64[4] = motion_64[5] = 0.0f;
++        float* motion = &motion_64[2];
++        motion[0] = 0.0f;
++        motion[1] = 0.0f;
++        motion[2] = 0.0f;
++        motion[3] = 0.0f;
++        QueueStopState(this);
++        return;
+     }
+-    else
++    word_58 = 0;
++    if (flag_a8)
+     {
+-        word_58 = 0;
+-        if (flag_a8)
+-        {
+-            if (variable_world->FindObject(word_ac)->AsMoving()->flag_5c)
+-                return;
+-            flag_5c = 0;
+-            flag_a8 = 0;
+-            word_ac = -1;
+-            word_a0 = 1;
+-        }
+-        else
+-            flag_5c = 0;
+-        motion_64[2] = motion_64[3] = motion_64[4] = motion_64[5] = 0.0f;
++        if (variable_world->FindObject(word_ac)->AsMoving()->flag_5c)
++            return;
++        flag_5c = 0;
++        flag_a8 = 0;
++        word_ac = -1;
++        word_a0 = 1;
++        float* motion = &motion_64[2];
++        motion[0] = 0.0f;
++        motion[1] = 0.0f;
++        motion[2] = 0.0f;
++        motion[3] = 0.0f;
++        QueueStopState(this);
++        return;
+     }
+-    flag_e4 = 0;
+-    word_e8 = 0;
+-    QueueMotionState(this, 22, 0, 0);
++    flag_5c = 0;
++    float* motion = &motion_64[2];
++    motion[0] = 0.0f;
++    motion[1] = 0.0f;
++    motion[2] = 0.0f;
++    motion[3] = 0.0f;
++    QueueStopState(this);
+ }
+diff --git a/src/startup_world_motion_routes.cpp b/src/startup_world_motion_routes.cpp
+index 956a8ba4a4dc6e8b77376b6d99b34ca5849c239c..bbcd579d1790a67f013b05bd9fc7f403df25ffbe 100644
+--- a/src/startup_world_motion_routes.cpp
++++ b/src/startup_world_motion_routes.cpp
+@@ -50,29 +50,45 @@ void WorldMovingEntity::FindMotionRoute(ScreenPoint* start, ScreenPoint* end,
+     }
+ }
+ 
+-static void ClearRouteTransition(ScreenPoint point)
++// A transition cell (0x100) that is not yet blocked (0x10).
++static bool IsRouteTransition(ScreenPoint point)
+ {
+-    unsigned int& flags = RouteTileFlags(point);
+-    if (!(flags & 0x100) || (flags & 0x10))
+-        return;
+-    flags &= 0x2fffff7fu;
+-    for (int direction = 0; direction < 8; ++direction)
+-    {
+-        ScreenPoint neighbour;
+-        screen_terrain_grid->Step(point, direction, &neighbour);
+-        unsigned int& adjacent = RouteTileFlags(neighbour);
+-        if ((adjacent & 0x100) && !(adjacent & 0x10))
+-            adjacent &= 0x2fffff7fu;
+-    }
++    return (RouteTileFlags(point) & 0x100) && !(RouteTileFlags(point) & 0x10);
+ }
+ 
++static void ClearRouteTransitionFlags(ScreenPoint point)
++{
++    RouteTileFlags(point) &= ~0xd0000080u;
++}
++
++// Clears the route transition marks around both route ends.
+ // FUNCTION: BEACHLIFE 0x00485ca0
+-void WorldMovingEntity::NotifyRouteTransition(ScreenPoint* start, ScreenPoint* end, unsigned int)
++void WorldMovingEntity::NotifyRouteTransition(ScreenPoint* start, ScreenPoint* end, unsigned int flags)
+ {
+     ScreenPoint first = *start;
+     ScreenPoint last = *end;
+-    ClearRouteTransition(first);
+-    ClearRouteTransition(last);
++    if (IsRouteTransition(first))
++    {
++        ClearRouteTransitionFlags(first);
++        for (int direction = 0; direction < 8; ++direction)
++        {
++            ScreenPoint neighbour;
++            screen_terrain_grid->Step(first, direction, &neighbour);
++            if (IsRouteTransition(neighbour))
++                ClearRouteTransitionFlags(neighbour);
++        }
++    }
++    if (IsRouteTransition(last))
++    {
++        ClearRouteTransitionFlags(last);
++        for (int direction = 0; direction < 8; ++direction)
++        {
++            ScreenPoint neighbour;
++            screen_terrain_grid->Step(last, direction, &neighbour);
++            if (IsRouteTransition(neighbour))
++                ClearRouteTransitionFlags(neighbour);
++        }
++    }
+ }
+ 
+ static bool AdjustRoutePoint(ScreenPoint& point, unsigned int mask)
+diff --git a/src/startup_world_motion_steering.cpp b/src/startup_world_motion_steering.cpp
+index ae4f8df3cba18d15bba90d30f12934dba5c77e26..f29a8df8c378f60996d25e81c1ab63dbcf6b499a 100644
+--- a/src/startup_world_motion_steering.cpp
++++ b/src/startup_world_motion_steering.cpp
+@@ -6,30 +6,32 @@ void WorldMovingEntity::SteerTowardTarget()
+     float x = static_cast<long double>(target_84[0]) - motion_64[0];
+     long double y = static_cast<long double>(target_84[1]) - motion_64[1];
+     float rounded_y = y;
++    // The length squares the stored x component and the y difference itself.
+     float squared = y * y + static_cast<long double>(x) * x;
+-    if (!(WorldSquareRoot(squared) > 0.001f))
++    if (WorldSquareRoot(squared) > 0.001f)
+     {
+-        motion_64[4] = motion_64[5] = 0.0f;
+-        return;
+-    }
+-    float reciprocal = MotionReciprocal(WorldSquareRoot(squared));
+-    long double desired_x = static_cast<long double>(reciprocal) * x * speed_80;
+-    float desired_y = static_cast<long double>(rounded_y) * reciprocal;
+-    desired_y = static_cast<long double>(desired_y) * speed_80;
+-    motion_64[4] = desired_x - motion_64[2];
+-    motion_64[5] = static_cast<long double>(desired_y) - motion_64[3];
+-    {
+-        long double x = motion_64[4];
+-        long double y = motion_64[5];
+-        float length = WorldSquareRoot(static_cast<float>(y * y + x * x));
+-        if (length > acceleration_7c)
++        float reciprocal = MotionReciprocal(WorldSquareRoot(squared));
++        long double desired_x = static_cast<long double>(reciprocal) * x * speed_80;
++        float desired_y = static_cast<long double>(rounded_y) * reciprocal;
++        desired_y = static_cast<long double>(desired_y) * speed_80;
++        motion_64[4] = desired_x - motion_64[2];
++        motion_64[5] = static_cast<long double>(desired_y) - motion_64[3];
++        long double steer_x = motion_64[4];
++        long double steer_y = motion_64[5];
++        float distance = WorldSquareRoot(static_cast<float>(steer_y * steer_y + steer_x * steer_x));
++        if (distance > acceleration_7c)
+         {
+-            float ratio = static_cast<float>(static_cast<long double>(length) / acceleration_7c);
+-            float reciprocal = MotionReciprocal(ratio);
+-            motion_64[4] = static_cast<long double>(reciprocal) * motion_64[4];
+-            motion_64[5] = static_cast<long double>(motion_64[5]) * reciprocal;
++            float ratio = static_cast<float>(static_cast<long double>(distance) / acceleration_7c);
++            float scale = MotionReciprocal(ratio);
++            motion_64[4] = static_cast<long double>(scale) * motion_64[4];
++            motion_64[5] = static_cast<long double>(motion_64[5]) * scale;
+         }
+     }
++    else
++    {
++        motion_64[4] = 0.0f;
++        motion_64[5] = 0.0f;
++    }
+ }
+ 
+ // FUNCTION: BEACHLIFE 0x00482ab0

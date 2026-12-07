@@ -1,9 +1,9 @@
 diff --git a/fixtures/game.d/fixture_0047b810.cpp b/fixtures/game.d/fixture_0047b810.cpp
 new file mode 100644
-index 0000000..dcfc0e3
+index 0000000..85effc0
 --- /dev/null
 +++ b/fixtures/game.d/fixture_0047b810.cpp
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,13 @@
 +#include "startup_world_entities.h"
 +#include "startup_game_file.h"
 +
@@ -12,25 +12,36 @@ index 0000000..dcfc0e3
 +{
 +    item->WorldGuestEntity::Unknown4c(file);
 +}
++
++extern "C" __declspec(dllexport) void Fixture_0047bd00(WorldGuestEntity* item, ScreenPoint* position)
++{
++    item->DrawDesire(position);
++}
 diff --git a/metadata.d/0047b810.csv b/metadata.d/0047b810.csv
 new file mode 100644
-index 0000000..d1a14e8
+index 0000000..00d1d5d
 --- /dev/null
 +++ b/metadata.d/0047b810.csv
-@@ -0,0 +1,3 @@
+@@ -0,0 +1,5 @@
 +address,type,size,symbol
 +0x0047b810,function,1259,?Unknown4c@WorldGuestEntity@@UAEXPAUGameFileReader@@@Z
++0x0047bd00,function,916,?DrawDesire@WorldGuestEntity@@QAEXPAUScreenPoint@@@Z
 +0x00416c40,function,131,?LoadState@ScreenDialogResource@@QAEXPAUGameFileReader@@@Z
++0x004f3860,float,4,
 diff --git a/src/match_0047b810.cpp b/src/match_0047b810.cpp
 new file mode 100644
-index 0000000..2fe99dd
+index 0000000..2d4416d
 --- /dev/null
 +++ b/src/match_0047b810.cpp
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,242 @@
 +#include "startup_world_entities.h"
 +#include "startup_game_file.h"
 +#include <new>
 +#include <wchar.h>
++#include "startup_screen_manager.h"
++#include "startup_screen_renderer.h"
++#include "startup_render_rectangle.h"
++#include "startup_screen_dialog_resource.h"
 +
 +// FUNCTION: BEACHLIFE 0x0047b810
 +void WorldGuestEntity::Unknown4c(GameFileReader* file)
@@ -130,12 +141,147 @@ index 0000000..2fe99dd
 +    file->ReadFloat(&time_3e4);
 +    WorldPedestrianEntity::Unknown4c(file);
 +}
++static inline float ClampDesire(float value)
++{
++    return value > 1.0f ? 1.0f : value;
++}
++
++// FUNCTION: BEACHLIFE 0x0047bd00
++void WorldGuestEntity::DrawDesire(ScreenPoint* position)
++{
++    int mode = 1;
++    ScreenRequestRenderer* renderer = screen_request_renderer;
++    float renderer_scale = renderer->value_58;
++    float scale_copy = renderer_scale;
++    float scale = scale_copy;
++    int y = static_cast<int>(position->y * scale);
++    position->y = y;
++    int half_width = static_cast<int>(scale * 25.0f);
++    int bar_y = static_cast<int>(y + half_width * 2.0f);
++    position->x = static_cast<int>(position->x * scale) - static_cast<int>(scale * 25.0f);
++    float value;
++    switch (screen_manager->word_58)
++    {
++    case 1:
++        value = happiness_264;
++        break;
++    case 6:
++        mode = 2;
++        value = weather_values_16c[4];
++        break;
++    case 7:
++        mode = 2;
++        value = guest_value_254;
++        break;
++    case 10:
++        value = happiness_values_1d4[3];
++        break;
++    case 11:
++        value = happiness_values_1d4[6];
++        break;
++    case 12:
++        value = happiness_values_1d4[1];
++        break;
++    case 13:
++        value = happiness_values_1d4[0];
++        break;
++    case 14:
++        value = happiness_values_1d4[5];
++        break;
++    case 15:
++        value = happiness_values_1d4[2];
++        break;
++    case 16:
++        value = happiness_values_1d4[4];
++        break;
++    case 5:
++    {
++        float wanted;
++        if (guest_value_34c < 0.0f)
++            wanted = -guest_value_34c;
++        else
++            wanted = 0.0f;
++        if (wanted > 1.0f)
++            wanted = 1.0f;
++        value = wanted;
++    }
++        mode = 2;
++        break;
++    case 8:
++        value = weather_values_16c[14];
++        mode = 2;
++        break;
++    case 9:
++        value = guest_value_360;
++        mode = 2;
++        break;
++    default:
++    {
++        int frame = static_cast<int>(happiness_264 * 5.0f);
++        if (frame >= 5)
++            --frame;
++        resource_3c4->word_14 = frame;
++        resource_3c4->Draw(position->x + 4, position->y - half_width + 4, 0xffff, 999999.0f);
++        return;
++    }
++    }
++    SizedRectangle rectangle;
++    int filled = static_cast<int>(value * 35.0f);
++    if (!filled)
++        filled = 1;
++    int empty = 35 - filled;
++    unsigned short colour = renderer->ConvertColour(26, 219, 123);
++    unsigned short background = renderer->ConvertColour(220, 232, 255);
++    float red;
++    float green;
++    switch (mode)
++    {
++    case 1:
++        red = 255.0f;
++        if (value > 0.5f)
++        {
++            red = (1.0f - value) * 2.0f;
++            red *= 255.0f;
++        }
++        green = 200.0f;
++        if (value < 0.5f)
++        {
++            green = value * 2.0f;
++            green *= 200.0f;
++        }
++        colour = screen_request_renderer->ConvertColour(static_cast<int>(red), static_cast<int>(green), 0);
++        break;
++    case 2:
++        red = 255.0f;
++        if (value < 0.5f)
++        {
++            red = value * 2.0f;
++            red *= 255.0f;
++        }
++        green = 200.0f;
++        if (value > 0.5f)
++        {
++            green = (1.0f - value) * 2.0f;
++            green *= 200.0f;
++        }
++        colour = screen_request_renderer->ConvertColour(static_cast<int>(red), static_cast<int>(green), 0);
++        break;
++    }
++    rectangle.x = position->x;
++    rectangle.y = bar_y;
++    rectangle.width = filled;
++    rectangle.height = 4;
++    renderer->FillSizedRectangle(&rectangle, colour);
++    rectangle.x = position->x + filled;
++    rectangle.width = empty;
++    renderer->FillSizedRectangle(&rectangle, background);
++}
 diff --git a/targets/beachlife-uk-1.1.d/0047b810.json b/targets/beachlife-uk-1.1.d/0047b810.json
 new file mode 100644
-index 0000000..256e6bf
+index 0000000..79b823b
 --- /dev/null
 +++ b/targets/beachlife-uk-1.1.d/0047b810.json
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,36 @@
 +{
 +  "functions": [
 +    {
@@ -143,8 +289,20 @@ index 0000000..256e6bf
 +      "size": 1259,
 +      "name": "WorldGuestEntity::Unknown4c",
 +      "name_status": "Descriptive; audited complete original code extent, excluding alignment and jump tables."
++    },
++    {
++      "address": "0x0047bd00",
++      "size": 850,
++      "name": "WorldGuestEntity::DrawDesire",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment and the jump table."
 +    }
 +  ],
++  "source_compile_options": {
++    "match_0047b810.cpp": [
++      "/GX",
++      "/Ob1"
++    ]
++  },
 +  "comparison_anchors": [
 +    {
 +      "address": "0x00416c40",

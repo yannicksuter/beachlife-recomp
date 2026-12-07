@@ -1,0 +1,380 @@
+diff --git a/fixtures/game.d/fixture_0041c9f0.cpp b/fixtures/game.d/fixture_0041c9f0.cpp
+new file mode 100644
+index 0000000..fd46b66
+--- /dev/null
++++ b/fixtures/game.d/fixture_0041c9f0.cpp
+@@ -0,0 +1,7 @@
++#include "startup_world_entities.h"
++
++// Compile/link retention only; this image is never executed.
++extern "C" __declspec(dllexport) bool Fixture_0041c9f0(WorldSceneryEntity* entity, unsigned int state)
++{
++    return entity->Unknown08(state);
++}
+diff --git a/metadata.d/0041c9f0.csv b/metadata.d/0041c9f0.csv
+new file mode 100644
+index 0000000..c0ec223
+--- /dev/null
++++ b/metadata.d/0041c9f0.csv
+@@ -0,0 +1,3 @@
++address,type,size,symbol
++0x0041c9f0,function,3258,?Unknown08@WorldSceneryEntity@@UAE_NI@Z
++0x004fd158,string,7,
+diff --git a/src/match_0041c9f0.cpp b/src/match_0041c9f0.cpp
+new file mode 100644
+index 0000000..f283bea
+--- /dev/null
++++ b/src/match_0041c9f0.cpp
+@@ -0,0 +1,326 @@
++#include "startup_world_scenery_draw_dispatch.h"
++#include "startup_world_repairs.h"
++#include "startup_world_subsystems.h"
++#include "startup_screen_mode_world.h"
++#include "startup_screen_overlay_layout.h"
++#include "startup_screen_dialog_resource.h"
++#include "startup_screen_terrain_tile_index.h"
++#include "startup_terrain_entity_list.h"
++#include "window_activation.h"
++#include <stdlib.h>
++#include <string.h>
++
++#include "startup_screen_dialog_variant.h"
++#include "startup_variable_position_inlines.h"
++#include "startup_screen_dialog_resource_inlines.h"
++#include "startup_screen_command_inlines.h"
++
++static inline ScreenTerrainGrid* Terrain()
++{
++    return screen_terrain_grid;
++}
++
++static inline ScreenTerrainCell* FootprintCell(ScreenTerrainGrid* grid, const ScreenPoint& tile)
++{
++    return &grid->cells_0c[grid->TileIndex(tile.x, tile.y)];
++}
++
++static inline void SetFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 |= flags;
++}
++
++static inline void ClearFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 &= ~flags;
++}
++
++static inline ScreenTerrainCell* TileCell(const ScreenPoint& tile)
++{
++    return FootprintCell(Terrain(), tile);
++}
++static inline void SetTileFlags(const ScreenPoint& tile, unsigned int flags)
++{
++    SetFlags(FootprintCell(Terrain(), tile), flags);
++}
++static inline void ClearTileFlags(const ScreenPoint& tile, unsigned int flags)
++{
++    ClearFlags(FootprintCell(Terrain(), tile), flags);
++}
++struct PlaneCount
++{
++    unsigned char count;
++};
++static inline PlaneCount Planes(ScreenDialogResource* resource)
++{
++    PlaneCount planes;
++    planes.count = resource->SelectedFrame()->plane_count_0c;
++    return planes;
++}
++static inline void ChooseVariant(ScreenDialogResource* resource, int variant)
++{
++    if (variant >= Planes(resource).count)
++    {
++        char message[80];
++        variant = Planes(resource).count - 1;
++        sprintf(message, "%s %d", resource->name, variant);
++    }
++    resource->word_18 = variant;
++}
++static inline unsigned int CellIndex(ScreenTerrainGrid* grid, const ScreenPoint& tile)
++{
++    unsigned int index = grid->TileIndex(tile.x, tile.y);
++    return index;
++}
++
++static inline unsigned int FootprintFlags(ScreenTerrainGrid* grid, ScreenPoint tile)
++{
++    return grid->cells_0c[CellIndex(grid, tile)].flags_48;
++}
++
++static inline int PaletteCount(const ScreenDialogResource* resource)
++{
++    return resource->record->palette_count;
++}
++
++static inline void SelectPalette(ScreenDialogResource* resource, int palette)
++{
++    if (palette >= PaletteCount(resource))
++        palette = PaletteCount(resource) - 1;
++    resource->word_1c = palette;
++}
++
++// Sprite format of the keyline's resource record (5 = terrain tiles).
++static inline int SpriteFormat(const ScreenDialogResource* keyline)
++{
++    return keyline->record->format_18;
++}
++
++// Case-insensitive scenery type test.
++static inline bool IsNamed(const WorldSceneryEntity* entity, const char* name)
++{
++    return _stricmp(entity->name_06, name) == 0;
++}
++
++// The scenery's catalogue definition.
++static inline VariableScenery* Definition(const WorldSceneryEntity* entity)
++{
++    return entity->scenery_f4;
++}
++
++// Odd facings swap the footprint's extents.
++static inline void RotateFootprint(WorldSceneryEntity* entity)
++{
++    if (static_cast<int>(entity->keyline_state_44->word_18) % 2)
++    {
++        entity->SetFootprintY(static_cast<unsigned char>(entity->scenery_f4->footprint_x_2c8));
++        entity->SetFootprintX(static_cast<unsigned char>(entity->scenery_f4->footprint_y_2cc));
++    }
++}
++
++// Selling scenery refunds a fifth of its cost.
++static inline void RefundCost(WorldSceneryEntity* entity)
++{
++    VariableEconomy* economy = window_deactivation_state->economy_1c;
++    economy->value_80 += static_cast<unsigned int>(entity->scenery_f4->cost_2d0) * 0.2f;
++}
++
++// The entity's sprite resource.
++static inline ScreenDialogResource* Keyline(const WorldSceneryEntity* entity)
++{
++    return entity->keyline_state_44;
++}
++
++// Removes the object from the repair and cleaning managers' lists.
++static inline void ForgetMaintenance(const VariableEntity* entity)
++{
++    window_deactivation_state->repairs_28->RemoveObject(entity->id_28);
++    window_deactivation_state->cleaning_2c->RemoveObject(entity->id_28);
++}
++
++// Fills the five words of a reused command.
++static inline void SetWords(ScreenModeCommand& command, unsigned int sender, unsigned int recipient, unsigned int kind, unsigned int first, unsigned int second)
++{
++    command.words[0].data = sender;
++    command.words[1].data = recipient;
++    command.words[2].data = kind;
++    command.words[3].data = first;
++    command.words[4].data = second;
++}
++
++// Marks an object inactive.
++static inline void Deactivate(VariableEntity* entity)
++{
++    entity->inactive_04 = 1;
++}
++
++// The first footprint mark byte of the scenery definition.
++static inline unsigned char FootprintMark(const VariableScenery* scenery)
++{
++    return scenery->unknown_2d8[0];
++}
++
++// FUNCTION: BEACHLIFE 0x0041c9f0
++bool WorldSceneryEntity::Unknown08(unsigned int state)
++{
++    ScreenModeCommand queued(0, 0, 0, 0, 0);
++    ScreenModeCommand command;
++    switch (state)
++    {
++    case 1:
++    {
++        ScreenModeCommand notice;
++        SetWords(notice, id_28, id_28, 3, 0, 0);
++        queued = notice;
++        screen_mode_commands->QueueCommand(&queued);
++        if (strcmp(name_06, "Lounger") == 0)
++        {
++            SelectPalette(keyline_state_44, rand() % PaletteCount(keyline_state_44));
++            bool found = false;
++            ScreenPoint neighbours[8];
++            for (int i = 0; i < 8; ++i)
++            {
++                ScreenPoint start;
++                start = TilePosition();
++                neighbours[i] = start;
++            }
++            do
++            {
++                for (int direction = 0; direction < 8; ++direction)
++                {
++                    screen_terrain_grid->Step(neighbours[direction], direction, &neighbours[direction]);
++                    if (FootprintFlags(screen_terrain_grid, neighbours[direction]) & 4)
++                    {
++                        ChooseVariant(keyline_state_44, (direction + 1) % 8);
++                        found = true;
++                        direction = 8;
++                    }
++                }
++            } while (!found);
++            ScreenWorldPosition position = Terrain()->TileCenter(TilePosition());
++            SetWorldPosition(&position);
++            float clock = window_deactivation_state->time_158;
++            keyline_state_44->SetAnimation("static", clock, 0);
++            SetWords(command, id_28, *reinterpret_cast<unsigned int*>(&value_e4), 0x51, 0, 0);
++            screen_mode_commands->QueueCommand(&command);
++        }
++        else if (strcmp(name_06, "Litter") == 0)
++        {
++            if (_stricmp(scenery_f4->name_04, "LitterPuke") == 0)
++            {
++                screen_mode_commands->QueueCommand(&ScreenModeCommand(id_28, id_28, 0x54, 0, 0));
++            }
++            ScreenWorldPosition position = Terrain()->TileCenter(TilePosition());
++            position.x += rand() % 60 - 30;
++            position.y += rand() % 28 - 14;
++            position.z = overlay_map->WorldHeightAt(static_cast<int>(position.x), static_cast<int>(position.y));
++            SetWorldPosition(&position);
++        }
++        else if (strstr(name_06, "HOARDING_"))
++        {
++            ScreenPoint tile = CurrentScreenTerrain()->WorldToTile(Position());
++            SetWorldPosition(&screen_terrain_grid->TilePosition(tile, 1));
++        }
++        else
++        {
++            ScreenPoint tile = CurrentScreenTerrain()->WorldToTile(Position());
++            SetWorldPosition(&screen_terrain_grid->TilePosition(tile, 4));
++        }
++        ScreenPoint row = TilePosition();
++        ScreenPoint tile = row;
++        ScreenPoint origin = row;
++        RotateFootprint(this);
++        for (unsigned int x = 0; x < footprint_x_58; ++x)
++        {
++            for (unsigned int y = 0; y < footprint_y_59; ++y)
++            {
++                if (tile.x != origin.x || tile.y != origin.y)
++                {
++                    FootprintCell(Terrain(), tile)->AddEntity(this);
++                }
++                // Review: the repeated mark test only keeps the mark byte in a register.
++                if (FootprintMark(scenery_f4) && FootprintMark(scenery_f4))
++                {
++                    SetFlags(FootprintCell(Terrain(), tile), 0x8000);
++                    ClearFlags(FootprintCell(Terrain(), tile), 0x80000000);
++                }
++                if (scenery_f4->blocks_tile_312)
++                {
++                    SetFlags(FootprintCell(Terrain(), tile), 0x40);
++                    ClearFlags(FootprintCell(Terrain(), tile), 0x80000000);
++                }
++                if (strcmp(name_06, "Litter") != 0)
++                {
++                    unsigned int count = FootprintCell(Terrain(), tile)->ObjectCount();
++                    if (count)
++                    {
++                        TerrainEntityList objects(*FootprintCell(Terrain(), tile)->Objects());
++                        for (TerrainEntityList::iterator it = objects.begin(); it != objects.end(); ++it)
++                        {
++                            VariableEntity*& litter = *it;
++                            if (strcmp(litter->name_06, "Litter") == 0 && window_deactivation_state->cleaning_2c->ObjectTask(litter->id_28) != 5)
++                            {
++                                SetWords(command, litter->id_28, litter->id_28, 3, 0, 3);
++                                screen_mode_commands->QueueCommand(&command);
++                                Deactivate(litter);
++                                command = ScreenModeCommand(litter->id_28, -1, 0x2c, 0, 0);
++                                window_deactivation_state->BroadcastToType(&command, 11);
++                            }
++                        }
++                    }
++                }
++                screen_terrain_grid->Step(tile, 0, &tile);
++            }
++            screen_terrain_grid->Step(row, 6, &row);
++            tile = row;
++        }
++        if (SpriteFormat(Keyline(this)) == 5)
++            draw_ec = DrawSceneryTerrain;
++        else if (IsNamed(this, "BENCH"))
++            draw_ec = DrawSceneryBench;
++        else if (IsNamed(this, "LOUNGER"))
++            draw_ec = DrawSceneryLounger;
++        else if (Definition(this)->unknown_310)
++            draw_ec = DrawScenerySpecial;
++        else
++            draw_ec = DrawSceneryBase;
++        break;
++    }
++    case 3:
++    {
++        RefundCost(this);
++        inactive_04 = 1;
++        ScreenPoint row = TilePosition();
++        ScreenPoint tile = row;
++        ScreenPoint origin = row;
++        for (unsigned int x = 0; x < footprint_x_58; ++x)
++        {
++            for (unsigned int y = 0; y < footprint_y_59; ++y)
++            {
++                if (tile.x != origin.x || tile.y != origin.y)
++                {
++                    TileCell(tile)->RemoveEntity(this);
++                }
++                if (scenery_f4->unknown_2d8[0])
++                {
++                    ClearTileFlags(tile, 0x8000);
++                    SetTileFlags(tile, 0x80000000);
++                }
++                if (scenery_f4->blocks_tile_312)
++                {
++                    ClearTileFlags(tile, 0x40);
++                    SetTileFlags(tile, 0x80000000);
++                }
++                screen_terrain_grid->Step(tile, 0, &tile);
++            }
++            screen_terrain_grid->Step(row, 6, &row);
++            tile = row;
++        }
++        ForgetMaintenance(this);
++        window_deactivation_state->BroadcastToType(&ScreenModeCommand(id_28, -1, 0x2c, 0, 0), 8);
++        window_deactivation_state->BroadcastToType(&ScreenModeCommand(id_28, -1, 0x2c, 0, 0), 11);
++        break;
++    }
++    }
++    return true;
++}
+diff --git a/targets/beachlife-uk-1.1.d/0041c9f0.json b/targets/beachlife-uk-1.1.d/0041c9f0.json
+new file mode 100644
+index 0000000..ee0ac07
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/0041c9f0.json
+@@ -0,0 +1,20 @@
++{
++  "functions": [
++    {
++      "address": "0x0041c9f0",
++      "size": 3258,
++      "name": "WorldSceneryEntity::Unknown08",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment."
++    }
++  ],
++  "source_compile_options": {
++    "match_0041c9f0.cpp": [
++      "/GX",
++      "/Ob1"
++    ]
++  },
++  "stlport_sources": [
++    "match_0041c9f0.cpp",
++    "fixture_0041c9f0.cpp"
++  ]
++}

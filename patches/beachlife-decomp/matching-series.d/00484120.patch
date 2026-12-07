@@ -1,0 +1,744 @@
+diff --git a/fixtures/game.d/fixture_00484120.cpp b/fixtures/game.d/fixture_00484120.cpp
+new file mode 100644
+index 0000000..e9b4627
+--- /dev/null
++++ b/fixtures/game.d/fixture_00484120.cpp
+@@ -0,0 +1,7 @@
++#include "startup_world_entities.h"
++
++// Typed retention only; the comparison image is never executed.
++extern "C" __declspec(dllexport) bool Fixture_00484120(WorldMovingEntity* item, ScreenModeCommand* command)
++{
++    return item->WorldMovingEntity::Unknown14(command);
++}
+diff --git a/metadata.d/00484120.csv b/metadata.d/00484120.csv
+new file mode 100644
+index 0000000..06f02c5
+--- /dev/null
++++ b/metadata.d/00484120.csv
+@@ -0,0 +1,3 @@
++address,type,size,symbol
++0x00484120,function,6292,?Unknown14@WorldMovingEntity@@UAE_NPAUScreenModeCommand@@@Z
++0x004f3350,float,4,
+diff --git a/src/match_00484120.cpp b/src/match_00484120.cpp
+new file mode 100644
+index 0000000..386c117
+--- /dev/null
++++ b/src/match_00484120.cpp
+@@ -0,0 +1,694 @@
++#include "startup_world_motion_inlines.h"
++#include "startup_screen_mode_world.h"
++#include "startup_world_motion_helpers.h"
++#include "startup_world_subsystems.h"
++#include "startup_screen_overlay_layout.h"
++#include "window_activation.h"
++#include "startup_screen_terrain_tile_index.h"
++#include "startup_world_vehicle_helpers.h"
++#include "startup_screen_command_inlines.h"
++#include <stdlib.h>
++
++extern float fast_reciprocal_two;
++
++static inline float FastSquareRoot(float value)
++{
++    if (*reinterpret_cast<unsigned int*>(&value) == 0)
++        return 0.0f;
++    *reinterpret_cast<unsigned int*>(&value) = square_root_mantissas[(*reinterpret_cast<unsigned int*>(&value) >> 8) & 0xffff] | ((((*reinterpret_cast<unsigned int*>(&value) - 0x3f800000) >> 1) + 0x3f800000) & 0x7f800000);
++    return value;
++}
++
++static inline float DirectionLength(const ScreenMapPosition& direction)
++{
++    return FastSquareRoot(direction.y * direction.y + direction.x * direction.x);
++}
++
++static inline float Reciprocal(float divisor)
++{
++    float reciprocal;
++    __asm
++    {
++        mov eax, 0x7f000000
++        sub eax, divisor
++        mov reciprocal, eax
++        fld divisor
++        fmul reciprocal
++        fsubr fast_reciprocal_two
++        fmul reciprocal
++        fstp reciprocal
++    }
++    return reciprocal;
++}
++
++static inline OverlayMapPrefix* OverlayMap()
++{
++    return overlay_map;
++}
++
++static inline VariableWorldPrefix* World()
++{
++    return variable_world;
++}
++
++static inline float ClockTime()
++{
++    return window_deactivation_state->clock_158;
++}
++
++inline ScreenWorldPosition VariableEntity::Position()
++{
++    return position_30;
++}
++
++static inline unsigned int CellIndex(ScreenTerrainGrid* grid, int x, int y)
++{
++    return grid->TileIndex(x, y);
++}
++
++static inline unsigned int Flags(ScreenTerrainGrid* grid, unsigned int index)
++{
++    return grid->cells_0c[index].flags_48;
++}
++
++static inline unsigned int GridFlags(ScreenTerrainGrid* grid, int x, int y)
++{
++    unsigned int index = CellIndex(grid, x, y);
++    return Flags(grid, index);
++}
++
++static inline unsigned int TileFlags(int x, int y)
++{
++    return GridFlags(screen_terrain_grid, x, y);
++}
++
++static inline ScreenMapPosition& SteeringVector(float* components)
++{
++    return *reinterpret_cast<ScreenMapPosition*>(components);
++}
++
++static inline WorldSubsystem18* Routes()
++{
++    return world_subsystem_18;
++}
++static inline ScreenModeCommandQueue* Commands()
++{
++    return screen_mode_commands;
++}
++static inline ScreenTerrainGrid* Terrain()
++{
++    return screen_terrain_grid;
++}
++
++static inline ScreenWorldPosition& MotionTarget(WorldMovingEntity* entity)
++{
++    return *reinterpret_cast<ScreenWorldPosition*>(&entity->word_8c);
++}
++
++static inline ScreenPoint CopyTile(const ScreenPoint& tile)
++{
++    return ScreenPoint(tile.x, tile.y);
++}
++
++static inline void StoreMotionTarget(WorldMovingEntity* entity, const ScreenWorldPosition& source)
++{
++    ScreenWorldPosition position = source;
++    ScreenWorldPosition& target = MotionTarget(entity);
++    target.x = position.x;
++    *reinterpret_cast<unsigned int*>(&target.y) = *reinterpret_cast<unsigned int*>(&position.y);
++    *reinterpret_cast<unsigned int*>(&target.z) = *reinterpret_cast<unsigned int*>(&position.z);
++}
++
++// FUNCTION: BEACHLIFE 0x00484120
++bool WorldMovingEntity::Unknown14(ScreenModeCommand* command)
++{
++    switch (command->words[2].data)
++    {
++    case 15:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            goto done;
++        flag_5c = 1;
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        return true;
++    }
++    case 16:
++    {
++        if (ReachedDestination())
++            goto done;
++        flag_5c = 1;
++        word_98 = command->words[4];
++        MotionTarget(this) = ScreenWorldPosition(0.0f, 0.0f, 0.0f);
++        VariableEntity* target;
++        if (word_98 != ~0u)
++            target = World()->FindObject(word_98);
++        if (target->kind_2c == 2)
++        {
++            if (command->words[3])
++            {
++                MotionTarget(this) = target->AsBuilding()->StaffPosition();
++                return true;
++            }
++            MotionTarget(this) = target->AsBuilding()->EntrancePosition();
++            return true;
++        }
++        MotionTarget(this) = target->Position();
++        return true;
++    }
++    case 13:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            goto done;
++        ScreenPoint tile;
++        ScreenPoint start;
++        if (flags_d0[1])
++        {
++            tile = OverlayMap()->WorldToTile(&World()->FindObject(word_9c)->AsBuilding()->StaffPosition());
++            start = tile;
++        }
++        else
++        {
++            tile = OverlayMap()->WorldToTile(&Position());
++            start = tile;
++        }
++        ScreenPoint end = OverlayMap()->WorldToTile(&MotionTarget(this));
++        flag_5c = 1;
++        unsigned char success = 1;
++        if (Routes()->CanUseRouteCell(start, 4) && Routes()->CanUseRouteCell(end, 4) && (start.x != end.x || start.y != end.y))
++            route_b8 = Routes()->FindWaterRoute(start, end, &success, 0);
++        else if (start.x != end.x || start.y != end.y)
++        {
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000))
++                route_b8 = Routes()->FindWaterRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000);
++        }
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        return true;
++    }
++    case 14:
++    {
++        word_a0 = 1;
++        SetMotionPosition(ScreenMapPosition(position_30.x, position_30.y));
++        if (flags_d0[1])
++            word_9c = word_98;
++        if (route_b8)
++        {
++            Routes()->ReleaseRoute(route_b8);
++            route_b8 = 0;
++        }
++        word_98 = command->words[4];
++        MotionTarget(this) = ScreenWorldPosition(0.0f, 0.0f, 0.0f);
++        flag_5c = 1;
++        ScreenPoint tile;
++        ScreenPoint start;
++        if (flags_d0[1])
++        {
++            tile = OverlayMap()->WorldToTile(&World()->FindObject(word_9c)->AsBuilding()->StaffPosition());
++            start = tile;
++        }
++        else
++        {
++            tile = OverlayMap()->WorldToTile(&Position());
++            start = tile;
++        }
++        VariableEntity* target;
++        if (word_98 != ~0u)
++            target = World()->FindObject(word_98);
++        ScreenPoint end;
++        if (target->kind_2c == 2)
++        {
++            if (command->words[3])
++            {
++                MotionTarget(this) = target->AsBuilding()->StaffPosition();
++                tile = OverlayMap()->WorldToTile(&MotionTarget(this));
++                end = tile;
++            }
++            else
++            {
++                MotionTarget(this) = target->AsBuilding()->EntrancePosition();
++                tile = OverlayMap()->WorldToTile(&MotionTarget(this));
++                end = tile;
++            }
++        }
++        else if (target->kind_2c == 1)
++        {
++            MotionTarget(this) = target->AsScenery()->ApproachPosition();
++            tile = OverlayMap()->WorldToTile(&MotionTarget(this));
++            end = tile;
++        }
++        else
++        {
++            tile = target->TilePosition();
++            end = tile;
++            StoreMotionTarget(this, target->position_30);
++        }
++        unsigned char success = 0;
++        if (Routes()->CanUseRouteCell(start, 4) && Routes()->CanUseRouteCell(end, 4) && (start.x != end.x || start.y != end.y))
++            route_b8 = Routes()->FindWaterRoute(start, end, &success, 0);
++        else if (start.x != end.x || start.y != end.y)
++        {
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000))
++                route_b8 = Routes()->FindWaterRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000);
++        }
++        *reinterpret_cast<int*>(&values_d8[0]) = rand() % 2 + 1;
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        return true;
++    }
++    case 8:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            goto done;
++        ScreenPoint tile;
++        ScreenPoint start;
++        if (flags_d0[1])
++        {
++            tile = OverlayMap()->WorldToTile(&World()->FindObject(word_9c)->AsBuilding()->StaffPosition());
++            start = tile;
++        }
++        else
++        {
++            tile = OverlayMap()->WorldToTile(&Position());
++            start = tile;
++        }
++        ScreenPoint end = OverlayMap()->WorldToTile(&MotionTarget(this));
++        flag_5c = 1;
++        unsigned char success = 1;
++        FindMotionRoute(&start, &end, &success, 0x10000082);
++        if (!route_b8)
++        {
++            unsigned int start_flags = TileFlags(start.x, start.y);
++            unsigned int end_flags = TileFlags(end.x, end.y);
++            bool start_blocked = !(start_flags & 0x10000082);
++            bool end_blocked = !(end_flags & 0x10000082);
++            bool connected = Terrain()->TilesConnected(start, end) || !(start.x != end.x || start.y != end.y);
++            if ((start_blocked && end_blocked) || !connected)
++            {
++                flag_5c = 0;
++                ScreenModeCommand failure(id_28, id_28, 17, 0, 0, 0.0f, state_3c);
++                Commands()->QueueCommand(&failure);
++            }
++        }
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        return true;
++    }
++    case 9:
++    {
++        word_a0 = 1;
++        SetMotionPosition(ScreenMapPosition(position_30.x, position_30.y));
++        if (flags_d0[1])
++            word_9c = word_98;
++        if (route_b8)
++        {
++            Routes()->ReleaseRoute(route_b8);
++            route_b8 = 0;
++        }
++        word_98 = command->words[4];
++        MotionTarget(this) = ScreenWorldPosition(0.0f, 0.0f, 0.0f);
++        flag_5c = 1;
++        ScreenPoint tile;
++        ScreenPoint start;
++        if (flags_d0[1])
++        {
++            tile = OverlayMap()->WorldToTile(&World()->FindObject(word_9c)->AsBuilding()->StaffPosition());
++            start = tile;
++        }
++        else
++        {
++            tile = OverlayMap()->WorldToTile(&Position());
++            start = tile;
++        }
++        VariableEntity* target;
++        if (word_98 != ~0u)
++            target = World()->FindObject(word_98);
++        ScreenPoint end;
++        if (target->kind_2c == 2)
++        {
++            if (command->words[3])
++            {
++                MotionTarget(this) = target->AsBuilding()->StaffPosition();
++                tile = OverlayMap()->WorldToTile(&MotionTarget(this));
++                end = tile;
++            }
++            else
++            {
++                MotionTarget(this) = target->AsBuilding()->EntrancePosition();
++                tile = OverlayMap()->WorldToTile(&MotionTarget(this));
++                end = tile;
++            }
++        }
++        else if (target->kind_2c == 1)
++        {
++            MotionTarget(this) = target->AsScenery()->ApproachPosition();
++            tile = OverlayMap()->WorldToTile(&MotionTarget(this));
++            end = tile;
++        }
++        else
++        {
++            tile = target->TilePosition();
++            end = tile;
++            StoreMotionTarget(this, target->position_30);
++        }
++        unsigned char success = 0;
++        FindMotionRoute(&start, &end, &success, 0x10000082);
++        *reinterpret_cast<int*>(&values_d8[0]) = rand() % 2 + 1;
++        if (!route_b8)
++        {
++            unsigned int start_flags = TileFlags(start.x, start.y);
++            unsigned int end_flags = TileFlags(end.x, end.y);
++            bool start_blocked = !(start_flags & 0x10000082);
++            bool end_blocked = !(end_flags & 0x10000082);
++            bool connected = Terrain()->TilesConnected(start, end) || !(start.x != end.x || start.y != end.y);
++            if ((start_blocked && end_blocked) || !connected)
++            {
++                flag_5c = 0;
++                ScreenModeCommand failure(id_28, id_28, 17, 0, 0, 0.0f, state_3c);
++                Commands()->QueueCommand(&failure);
++            }
++        }
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        return true;
++    }
++    case 5:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            goto done;
++        ScreenPoint tile;
++        ScreenPoint start;
++        if (flags_d0[1])
++        {
++            tile = OverlayMap()->WorldToTile(&World()->FindObject(word_9c)->AsBuilding()->StaffPosition());
++            start = tile;
++        }
++        else
++        {
++            tile = OverlayMap()->WorldToTile(&Position());
++            start = tile;
++        }
++        ScreenPoint end = OverlayMap()->WorldToTile(&MotionTarget(this));
++        flag_5c = 1;
++        unsigned char success = 1;
++        if (Routes()->CanUseRouteCell(start, 1) && Routes()->CanUseRouteCell(end, 1) && (start.x != end.x || start.y != end.y))
++            route_b8 = Routes()->FindLandRoute(start, end, &success, 0);
++        else if (start.x != end.x || start.y != end.y)
++        {
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000))
++                route_b8 = Routes()->FindLandRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000);
++        }
++        *reinterpret_cast<int*>(&values_d8[0]) = rand() % 2 + 1;
++        if (!route_b8)
++        {
++            ScreenModeCommand failure;
++            failure.words[0] = id_28;
++            failure.words[1] = id_28;
++            failure.words[2] = 7;
++            failure.words[3] = 0;
++            failure.words[4] = 0;
++            failure.words[5] = state_3c;
++            failure.words[6] = 0;
++            Commands()->QueueCommand(&failure);
++        }
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        return true;
++    }
++    case 6:
++    {
++        word_a0 = 1;
++        SetMotionPosition(ScreenMapPosition(position_30.x, position_30.y));
++        if (flags_d0[1])
++            word_9c = word_98;
++        if (route_b8)
++        {
++            Routes()->ReleaseRoute(route_b8);
++            route_b8 = 0;
++        }
++        word_98 = command->words[4];
++        MotionTarget(this) = ScreenWorldPosition(0.0f, 0.0f, 0.0f);
++        flag_5c = 1;
++        ScreenPoint tile;
++        ScreenPoint start;
++        if (flags_d0[1])
++        {
++            tile = OverlayMap()->WorldToTile(&World()->FindObject(word_9c)->AsBuilding()->StaffPosition());
++            start = tile;
++        }
++        else
++        {
++            tile = OverlayMap()->WorldToTile(&Position());
++            start = tile;
++        }
++        VariableEntity* target;
++        if (word_98 != ~0u)
++            target = World()->FindObject(word_98);
++        ScreenPoint end;
++        if (target->kind_2c == 2)
++        {
++            if (command->words[3])
++            {
++                MotionTarget(this) = target->AsBuilding()->StaffPosition();
++                ScreenPoint point;
++                point = OverlayMap()->WorldToTile(&MotionTarget(this));
++                end = point;
++            }
++            else
++            {
++                MotionTarget(this) = target->AsBuilding()->EntrancePosition();
++                ScreenPoint point;
++                point = OverlayMap()->WorldToTile(&MotionTarget(this));
++                end = point;
++            }
++        }
++        else if (target->kind_2c == 1)
++        {
++            MotionTarget(this) = target->AsScenery()->ApproachPosition();
++            ScreenPoint point;
++            point = OverlayMap()->WorldToTile(&MotionTarget(this));
++            end = point;
++        }
++        else
++        {
++            tile = target->TilePosition();
++            end = tile;
++            StoreMotionTarget(this, target->position_30);
++        }
++        unsigned char success = 0;
++        if ((TileFlags(start.x, start.y) & 0x80000000) && (TileFlags(end.x, end.y) & 0x80000000) && (start.x != end.x || start.y != end.y))
++            route_b8 = Routes()->FindLandRoute(start, end, &success, 0);
++        else if (start.x != end.x || start.y != end.y)
++        {
++            if (AdjustRouteEndpoints(&start, &end, 0x80000000))
++                route_b8 = Routes()->FindLandRoute(start, end, &success, 0);
++            NotifyRouteTransition(&start, &end, 0x80000000);
++        }
++        *reinterpret_cast<int*>(&values_d8[0]) = rand() % 2 + 1;
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        if (!route_b8)
++        {
++            ScreenModeCommand failure;
++            failure.words[0] = id_28;
++            failure.words[1] = id_28;
++            failure.words[2] = 7;
++            failure.words[3] = 0;
++            failure.words[4] = 0;
++            failure.words[5] = state_3c;
++            failure.words[6] = 0;
++            Commands()->QueueCommand(&failure);
++        }
++        return true;
++    }
++    case 10:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            return true;
++        word_a0 = 2;
++        flag_5c = 1;
++        ScreenPoint start;
++        if (flags_d0[1])
++            start = CopyTile(OverlayMap()->WorldToTile(&World()->FindObject(word_98)->AsBuilding()->StaffPosition()));
++        else
++            start = CopyTile(OverlayMap()->WorldToTile(&Position()));
++        ScreenPoint end = OverlayMap()->WorldToTile(&MotionTarget(this));
++        unsigned char success = 1;
++        route_b8 = Routes()->FindLandRoute(start, end, &success, 1);
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++    }
++    default:
++        break;
++    case 11:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            return true;
++        flag_5c = 1;
++        ScreenPoint tile;
++        ScreenPoint start;
++        if (flags_d0[1])
++        {
++            tile = OverlayMap()->WorldToTile(&World()->FindObject(word_98)->AsBuilding()->StaffPosition());
++            start = tile;
++        }
++        else
++        {
++            tile = OverlayMap()->WorldToTile(&Position());
++            start = tile;
++        }
++        ScreenPoint end = OverlayMap()->WorldToTile(&MotionTarget(this));
++        unsigned char success = 1;
++        if ((TileFlags(start.x, start.y) & 0x60000000) && (TileFlags(end.x, end.y) & 0x60000000) && (start.x != end.x || start.y != end.y))
++            route_b8 = Routes()->FindVehicleRoute(start, end, &success);
++        else if (start.x != end.x || start.y != end.y)
++        {
++            if (AdjustRouteEndpoints(&start, &end, 0x60000000))
++                route_b8 = Routes()->FindVehicleRoute(start, end, &success);
++            NotifyRouteTransition(&start, &end, 0x80000000);
++        }
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        break;
++    }
++    case 12:
++    {
++        PrepareMove(command);
++        if (ReachedDestination())
++            return true;
++        flag_5c = 1;
++        ScreenPoint start = OverlayMap()->WorldToTile(&Position());
++        ScreenPoint end = OverlayMap()->WorldToTile(&MotionTarget(this));
++        unsigned char success = 1;
++        route_b8 = Routes()->FindVehicleRoute(start, end, &success);
++        if (!route_b8)
++        {
++            flag_d4 = 0;
++            return true;
++        }
++        else
++        {
++            ScreenMapPosition direction;
++            ScreenPoint first = static_cast<WorldRoutePosition*>(route_b8)->data_00->points_0c[static_cast<WorldRoutePosition*>(route_b8)->index_08];
++            direction.x = OverlayMap()->TilePosition(&first).x - motion_64[0];
++            ScreenPoint second = static_cast<WorldRoutePosition*>(route_b8)->data_00->points_0c[static_cast<WorldRoutePosition*>(route_b8)->index_08];
++            direction.y = OverlayMap()->TilePosition(&second).y - motion_64[1];
++            float reciprocal = Reciprocal(FastSquareRoot(direction.y * direction.y + direction.x * direction.x));
++            direction.x = direction.x * reciprocal;
++            direction.y = direction.y * reciprocal;
++            *reinterpret_cast<int*>(&values_d8[1]) = MotionDirection(direction, 8);
++            flag_d4 = 1;
++            flags_d0[3] = 0;
++            word_a0 = 1;
++            *reinterpret_cast<int*>(&values_d8[0]) = 0;
++            word_ec = 1;
++            flag_e4 = 1;
++            value_e8 = ClockTime();
++            return VariableEntity::Unknown14(command);
++        }
++    }
++    case 21:
++        flag_5c = 0;
++        flag_a8 = 0;
++        word_a0 = 1;
++        return true;
++    case 24:
++        flag_5c = 1;
++        return true;
++    case 29:
++    {
++        if (word_ac != -1)
++            word_ac = -1;
++        VariableEntity* other = World()->FindObject(command->words[0].data);
++        flag_5c = 0;
++        other->KeylineState()->FacePositions(Position(), other->position_30);
++        KeylineState()->FacePositions(other->Position(), position_30);
++        return true;
++    }
++    case 26:
++    {
++        flag_b4 = 0;
++        word_a0 = 4;
++        SetMotionPosition(ScreenMapPosition(position_30.x, position_30.y));
++        if (flags_d0[1])
++            word_9c = word_98;
++        if (flags_d0[1])
++        {
++            position_30 = World()->FindObject(word_9c)->AsBuilding()->StaffPosition();
++            flags_d0[1] = 0;
++        }
++        flags_d0[0] = 0;
++        if (route_b8)
++        {
++            Routes()->ReleaseRoute(route_b8);
++            route_b8 = 0;
++        }
++        unsigned int id = command->words[4];
++        StoreMotionTarget(this, World()->FindObject(id)->position_30);
++        flag_5c = 1;
++        ScreenPoint start;
++        OverlayMapPrefix* overlay;
++        if (flags_d0[1])
++        {
++            start = CopyTile(OverlayMap()->WorldToTile(&World()->FindObject(word_98)->AsBuilding()->StaffPosition()));
++            overlay = OverlayMap();
++        }
++        else
++        {
++            start = CopyTile(OverlayMap()->WorldToTile(&Position()));
++            overlay = OverlayMap();
++        }
++        ScreenPoint end = overlay->WorldToTile(&MotionTarget(this));
++        unsigned char success = 1;
++        route_b8 = Routes()->FindLandRoute(start, end, &success, 1);
++        word_ac = id;
++        word_b0 = command->words[3];
++        flag_a8 = 1;
++        flag_e4 = 1;
++        value_e8 = ClockTime();
++        goto done;
++    }
++    case 28:
++    {
++        unsigned int id = command->words[4];
++        word_c0 = id;
++        word_c8 = World()->FindObject(id)->AsBuilding()->count_178;
++        if (word_c8)
++        {
++            flag_5c = 1;
++            flag_bc = 1;
++            flag_c4 = command->words[3].data > 0;
++            word_cc = flag_c4 ? word_c8 - 1 : 0;
++            flag_e4 = 1;
++            value_e8 = ClockTime();
++            return true;
++        }
++        SteeringVector(motion_64 + 2) = ScreenMapPosition(0.0f, 0.0f);
++        SteeringVector(motion_64 + 4) = ScreenMapPosition(0.0f, 0.0f);
++        ScreenModeCommand reached;
++        reached.words[0] = id_28;
++        reached.words[1] = id_28;
++        reached.words[2] = 22;
++        reached.words[3] = 0;
++        reached.words[4] = 0;
++        reached.words[5] = state_3c;
++        if (kind_2c == 3)
++            Unknown24(reached, 0.01f);
++        else
++            Commands()->QueueDelayed(&reached, 0.01f);
++        return true;
++    }
++    }
++    return VariableEntity::Unknown14(command);
++done:
++    return true;
++}
+diff --git a/targets/beachlife-uk-1.1.d/00484120.json b/targets/beachlife-uk-1.1.d/00484120.json
+new file mode 100644
+index 0000000..74b96cb
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/00484120.json
+@@ -0,0 +1,16 @@
++{
++  "functions": [
++    {
++      "address": "0x00484120",
++      "size": 6191,
++      "name": "WorldMovingEntity::Unknown14",
++      "name_status": "Descriptive; 6191 code bytes followed by alignment and a 25-entry jump table covered by the 6292-byte CSV extent."
++    }
++  ],
++  "source_compile_options": {
++    "match_00484120.cpp": [
++      "/GX",
++      "/Ob1"
++    ]
++  }
++}

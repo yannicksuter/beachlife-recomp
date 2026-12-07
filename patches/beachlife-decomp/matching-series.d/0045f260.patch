@@ -1,0 +1,182 @@
+diff --git a/fixtures/game.d/fixture_0045f260.cpp b/fixtures/game.d/fixture_0045f260.cpp
+new file mode 100644
+index 0000000..ee827c6
+--- /dev/null
++++ b/fixtures/game.d/fixture_0045f260.cpp
+@@ -0,0 +1,7 @@
++#include "startup_world_entities.h"
++
++// Compile/link retention only; this image is never executed.
++extern "C" __declspec(dllexport) void Fixture_0045f260(WorldBuildingEntity* item, unsigned char* light)
++{
++    item->DrawLighting(light);
++}
+diff --git a/metadata.d/0045f260.csv b/metadata.d/0045f260.csv
+new file mode 100644
+index 0000000..bc55667
+--- /dev/null
++++ b/metadata.d/0045f260.csv
+@@ -0,0 +1,2 @@
++address,type,size,symbol
++0x0045f260,function,1151,?DrawLighting@WorldBuildingEntity@@QAEXPAE@Z
+diff --git a/src/match_0045f260.cpp b/src/match_0045f260.cpp
+new file mode 100644
+index 0000000..c462c71
+--- /dev/null
++++ b/src/match_0045f260.cpp
+@@ -0,0 +1,134 @@
++#include "startup_world_entities.h"
++#include "startup_screen_overlay_layout.h"
++#include "startup_screen_renderer.h"
++#include "startup_screen_point.h"
++#include "startup_screen_dialog_resource.h"
++#include "startup_screen_dialog_resource_inlines.h"
++#include "startup_screen_position_inlines.h"
++#include "startup_resource_rasters.h"
++#include "startup_variable_state.h"
++#include "window_activation.h"
++#include "startup_variable_position_inlines.h"
++
++static inline void SelectDialogFrame(ScreenDialogResource* resource, unsigned int frame)
++{
++    if (resource->word_10 != frame)
++    {
++        resource->word_10 = frame;
++        resource->word_14 = 0;
++    }
++}
++
++static inline void LightBounds(WorldBuildingEntity* building, int scroll_x, int scroll_y, ScreenRectangle* bounds)
++{
++    ScreenPoint other = overlay_map->WorldToScreen(building->Position());
++    other.x += scroll_x;
++    other.y += scroll_y;
++    int offset_x = building->keyline_state_44->CurrentFrameValue();
++    other.x += offset_x;
++    other.y += building->keyline_state_44->SelectedFrame()->word_14;
++    bounds->top = other.y;
++    bounds->left = other.x;
++    bounds->bottom = other.y + building->keyline_state_44->SelectedFrame()->height_10;
++    bounds->right = other.x + building->keyline_state_44->SelectedFrame()->width_0e;
++}
++
++// FUNCTION: BEACHLIFE 0x0045f260
++void WorldBuildingEntity::DrawLighting(unsigned char* light)
++{
++    if (pick_frame_418 != -1)
++        SelectDialogFrame(keyline_state_44, pick_frame_418);
++    int scroll_x = overlay_map->scroll_x_c4;
++    int scroll_y = overlay_map->scroll_y_c8;
++    int width = screen_request_renderer->width;
++    int height = screen_request_renderer->height;
++    ScreenPoint point = overlay_map->WorldToScreen(position_30);
++    point.x += scroll_x;
++    point.y += scroll_y;
++    point.x += keyline_state_44->CurrentFrameValue();
++    point.y += keyline_state_44->SelectedFrame()->word_14;
++    ScreenRectangle bounds;
++    bounds.left = point.x;
++    bounds.top = point.y;
++    bounds.bottom = point.y + keyline_state_44->SelectedFrame()->height_10;
++    bounds.right = point.x + keyline_state_44->SelectedFrame()->width_0e;
++    ScreenRectangle viewport;
++    viewport.left = scroll_x;
++    viewport.top = scroll_y;
++    viewport.right = scroll_x + width;
++    viewport.bottom = scroll_y + height;
++    ScreenRectangle visible;
++    if (!ScreenRectanglesOverlap(&bounds, &viewport, &visible))
++        return;
++    int count = variable_world->buildings_04;
++    VariableEntity** buildings = variable_world->buildings_12120;
++    int index = 0;
++    while (buildings[index] != this && index < count)
++        index++;
++    for (int i = index - 1; i >= 0; i--)
++    {
++        bool lit;
++        WorldBuildingEntity* building = buildings[i]->AsBuilding();
++        int light_frame = building->light_frame_41c;
++        if (building->building_state_19c == 0
++            && (window_deactivation_state->render_value_160 >= building->value_180
++                || window_deactivation_state->render_value_160 <= building->value_184))
++            lit = true;
++        else
++            lit = false;
++        if (light_frame == -1 || !lit)
++            continue;
++        unsigned int previous = building->keyline_state_44->word_10;
++        SelectDialogFrame(building->keyline_state_44, light_frame);
++        ScreenRectangle other_bounds;
++        LightBounds(building, scroll_x, scroll_y, &other_bounds);
++        ScreenRectangle intersection;
++        if (ScreenRectanglesOverlap(&bounds, &other_bounds, &intersection))
++        {
++            int x = 0;
++            int y = 0;
++            intersection.top -= point.y;
++            intersection.bottom = intersection.bottom - point.y;
++            intersection.right = intersection.right - point.x;
++            intersection.left = intersection.left - point.x;
++            x = intersection.left - scroll_x + point.x;
++            y = intersection.top - scroll_y + point.y;
++            if (intersection.right - intersection.left + x < 0)
++                continue;
++            if (intersection.bottom - intersection.top + y < 0)
++                continue;
++            if (x > width - 1)
++                continue;
++            if (y > height - 1)
++                continue;
++            if (x < 0)
++            {
++                intersection.left -= x;
++                x = 0;
++            }
++            if (y < 0)
++            {
++                intersection.top -= y;
++                y = 0;
++            }
++            if (intersection.right - intersection.left + x >= width)
++                intersection.right = intersection.left - x + width;
++            if (intersection.bottom + y >= height)
++                intersection.bottom = intersection.top - y + height;
++            if (intersection.left == intersection.right)
++                continue;
++            if (intersection.top == intersection.bottom)
++                continue;
++            ScreenDialogResourceFrame* frame = keyline_state_44->record->frames[pick_frame_418];
++            const unsigned char* data = frame->SelectData(keyline_state_44->word_14, keyline_state_44->word_18);
++            int frame_width = keyline_state_44->SelectedFrame()->width_0e;
++            int frame_height = keyline_state_44->SelectedFrame()->height_10;
++            if (intersection.bottom > frame_height)
++                intersection.bottom = frame_height;
++            if (intersection.right > frame_width)
++                intersection.right = frame_width;
++            ResourceLightMask(light, data, width, x, y, keyline_state_44->SelectedFrame()->width_0e, keyline_state_44->SelectedFrame()->height_10, &intersection);
++        }
++        SelectDialogFrame(building->keyline_state_44, previous);
++    }
++}
+diff --git a/targets/beachlife-uk-1.1.d/0045f260.json b/targets/beachlife-uk-1.1.d/0045f260.json
+new file mode 100644
+index 0000000..d36c533
+--- /dev/null
++++ b/targets/beachlife-uk-1.1.d/0045f260.json
+@@ -0,0 +1,15 @@
++{
++  "functions": [
++    {
++      "address": "0x0045f260",
++      "size": 1151,
++      "name": "WorldBuildingEntity::DrawLighting",
++      "name_status": "Descriptive; audited complete original code extent, excluding alignment."
++    }
++  ],
++  "source_compile_options": {
++    "match_0045f260.cpp": [
++      "/Ob1"
++    ]
++  }
++}

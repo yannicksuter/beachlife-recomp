@@ -1,0 +1,272 @@
+diff --git a/src/startup_renderer_capture_native.cpp b/src/startup_renderer_capture_native.cpp
+index 3161b6ea33e14ba29a624cfb35a32b05174682dd..bfc7c6fffc56b50cfcced8f732775e300547c3d9 100644
+--- a/src/startup_renderer_capture_native.cpp
++++ b/src/startup_renderer_capture_native.cpp
+@@ -50,22 +50,22 @@ void ScreenRequestRenderer::CaptureFrame(const ScreenRectangle& bounds)
+         unsigned short* locked_pixels = copy->lock().data();
+         {
+             // Rows are addressed with the renderer width, not the locked pitch.
+-            int stride = capture_width * 3;
++            int line = 0;
+             for (int y = bounds.top; y < bounds.top + capture_height; y++)
+             {
+-                unsigned char* out = row;
++                int i = line;
+                 for (int x = bounds.left; x < bounds.left + capture_width; x++)
+                 {
+-                    unsigned short* pixel = locked_pixels + y * width + x;
++                    unsigned short* pixel = locked_pixels + width * y + x;
+                     int red = static_cast<unsigned char>(*pixel >> 8) & 0xf8;
+                     int green = (*pixel >> 3) & 0xfc;
+                     int blue = static_cast<unsigned char>(*pixel << 3);
+-                    out[0] = static_cast<unsigned char>(red + (red >> 5));
+-                    out[1] = static_cast<unsigned char>(green + (green >> 6));
+-                    out[2] = static_cast<unsigned char>(blue + (blue >> 5));
+-                    out += 3;
++                    row[i * 3] = red + (red >> 5);
++                    row[i * 3 + 1] = green + (green >> 6);
++                    row[i * 3 + 2] = blue + (blue >> 5);
++                    i++;
+                 }
+-                row += stride;
++                line += capture_width;
+             }
+         }
+         // Released while still locked (original).
+@@ -77,22 +77,22 @@ void ScreenRequestRenderer::CaptureFrame(const ScreenRectangle& bounds)
+         unsigned short* pixels = AccessPixels();
+         if (pixels)
+         {
+-            int stride = capture_width * 3;
++            int line = 0;
+             for (int y = bounds.top; y < bounds.top + capture_height; y++)
+             {
+-                unsigned char* out = row;
++                int i = line;
+                 for (int x = bounds.left; x < bounds.left + capture_width; x++)
+                 {
+-                    unsigned short* pixel = pixels + y * width + x;
++                    unsigned short* pixel = pixels + width * y + x;
+                     int red = (*pixel >> 7) & 0xf8;
+                     int green = (*pixel >> 2) & 0xf8;
+                     int blue = static_cast<unsigned char>(*pixel << 3);
+-                    out[0] = static_cast<unsigned char>(red + (red >> 5));
+-                    out[1] = static_cast<unsigned char>(green + (green >> 5));
+-                    out[2] = static_cast<unsigned char>(blue + (blue >> 5));
+-                    out += 3;
++                    row[i * 3] = red + (red >> 5);
++                    row[i * 3 + 1] = green + (green >> 5);
++                    row[i * 3 + 2] = blue + (blue >> 5);
++                    i++;
+                 }
+-                row += stride;
++                line += capture_width;
+             }
+         }
+         // Unlocked even when the access failed (original).
+@@ -103,7 +103,11 @@ void ScreenRequestRenderer::CaptureFrame(const ScreenRectangle& bounds)
+         }
+         pixels_locked = 0;
+     }
+-    ScreenRectangle area = { 0, 0, capture_width, capture_height };
++    ScreenRectangle area;
++    area.bottom = capture_height;
++    area.top = 0;
++    area.left = 0;
++    area.right = capture_width;
+     // Original +0xad is a terminated filename inside the retained opaque
+     // byte storage. Its general capacity/producer remain unproved; no new
+     // capacity or truncation repair is inferred for this native read view.
+diff --git a/src/startup_renderer_rectangle_surface.cpp b/src/startup_renderer_rectangle_surface.cpp
+index 583f383dd48f1ecc63bf5c3fff46afcd60f7f320..35670db6202927ffb6b7b6883514810571fd3823 100644
+--- a/src/startup_renderer_rectangle_surface.cpp
++++ b/src/startup_renderer_rectangle_surface.cpp
+@@ -34,42 +34,31 @@ int ScreenRequestRenderer::CreateRectangleSurface(const ScreenRectangle& bounds)
+         }
+ 
+         // ScreenRectangle has the RECT layout DirectDraw expects.
+-        DirectDrawSurface7Prefix* screen = surface_storage[0]->surface;
+         DirectDrawSurface7Prefix* target = surface_storage[surface]->surface;
+-        SurfaceResult result = target->vtable->Blt(target, 0, screen, reinterpret_cast<SurfaceApiRectangle*>(const_cast<ScreenRectangle*>(&bounds)), kBltWait, 0);
++        DirectDrawSurface7Prefix* source = surface_storage[0]->surface;
++        SurfaceResult result = target->vtable->Blt(target, 0, source, reinterpret_cast<SurfaceApiRectangle*>(const_cast<ScreenRectangle*>(&bounds)), kBltWait, 0);
+         if (result < 0)
+             IgnoreSurfaceError(result);
+         return surface;
+     }
+ 
+-    // The screen is unlocked again at once; its pointer is still used below.
+     current_surface = 0;
+-    unsigned short* screen = AccessPixels();
+-    if (!software_mode)
+-    {
+-        DirectDrawSurface7Prefix* locked = surface_storage[current_surface]->surface;
+-        locked->vtable->Unlock(locked, 0);
+-    }
+-    pixels_locked = 0;
+-
++    unsigned short* source = AccessPixels();
++    // The screen is unlocked again at once; its pointer is still used below.
++    UnlockPixels();
+     current_surface = surface;
+-    unsigned short* row = AccessPixels();
+-    if (row)
++    unsigned short* pixels = AccessPixels();
++    if (pixels)
+     {
+-        for (int y = bounds.top; y < bounds.top + rows; ++y)
++        int line = 0;
++        for (int y = bounds.top; y < bounds.top + rows; y++)
+         {
+-            unsigned short* out = row;
+-            for (int x = bounds.left; x < bounds.left + columns; ++x)
+-                *out++ = screen[width * y + x];
+-            row += columns;
++            int i = line;
++            for (int x = bounds.left; x < bounds.left + columns; x++)
++                pixels[i++] = source[width * y + x];
++            line += columns;
+         }
+     }
+-
+-    if (!software_mode)
+-    {
+-        DirectDrawSurface7Prefix* locked = surface_storage[current_surface]->surface;
+-        locked->vtable->Unlock(locked, 0);
+-    }
+-    pixels_locked = 0;
++    UnlockPixels();
+     return surface;
+ }
+diff --git a/src/startup_renderer_save_jpeg.cpp b/src/startup_renderer_save_jpeg.cpp
+index 7205b9919af1964fcb729a9f3f486bb1d818ecd6..4da0d6900cb4d6278e2a2fea94ef83092e4b8134 100644
+--- a/src/startup_renderer_save_jpeg.cpp
++++ b/src/startup_renderer_save_jpeg.cpp
+@@ -12,6 +12,7 @@ void ScreenRequestRenderer::SaveSurfaceAsJpeg(int surface, const char* path)
+     int columns = entry->width;
+     int rows = entry->height;
+     TgaImage* image = new TgaImage(columns, rows, 24, 0);
++    unsigned char* output = image->pixels;
+     current_surface = surface;
+     if (format_44 == 0)
+     {
+@@ -22,50 +23,48 @@ void ScreenRequestRenderer::SaveSurfaceAsJpeg(int surface, const char* path)
+         using namespace beachlife::runtime::renderer_display;
+         WordSurface16 temporary(columns, rows, entry->native_surface->description().format);
+         temporary.copy_from(*entry->native_surface, { 0, 0, columns, rows }, 0, 0);
+-        const unsigned short* source = temporary.lock().data();
+-        unsigned int stride = temporary.description().pitch / 2;
+-        unsigned char* output = image->pixels;
+-        for (int y = 0; y < rows; ++y)
++        const unsigned short* locked = temporary.lock().data();
++        int pitch = temporary.description().pitch / 2;
++        for (int y = 0; y < rows; y++)
+         {
+-            for (int x = 0; x < columns; ++x)
++            for (int x = 0; x < columns; x++)
+             {
+-                unsigned int pixel = source[x];
+-                unsigned int red = (pixel >> 8) & 0xf8;
+-                unsigned int green = (pixel >> 3) & 0xfc;
+-                unsigned int blue = (pixel << 3) & 0xff;
+-                output[x * 3] = red + (red >> 5);
+-                output[x * 3 + 1] = green + (green >> 6);
+-                output[x * 3 + 2] = blue + (blue >> 5);
++                const unsigned short* pixel = locked + y * pitch + x;
++                int red = static_cast<unsigned char>(*pixel >> 8) & 0xf8;
++                int green = (*pixel >> 3) & 0xfc;
++                int blue = static_cast<unsigned char>(*pixel << 3);
++                output[(y * columns + x) * 3] = red + (red >> 5);
++                output[(y * columns + x) * 3 + 1] = green + (green >> 6);
++                output[(y * columns + x) * 3 + 2] = blue + (blue >> 5);
+             }
+-            source += stride;
+-            output += columns * 3;
+         }
+     }
+     else
+     {
+-        const unsigned short* source = AccessPixels();
+-        if (source)
++        unsigned short* pixels = AccessPixels();
++        if (pixels)
+         {
+-            unsigned char* output = image->pixels;
+-            for (int y = 0; y < rows; ++y)
++            for (int y = 0; y < rows; y++)
+             {
+-                for (int x = 0; x < columns; ++x)
++                for (int x = 0; x < columns; x++)
+                 {
+-                    unsigned int pixel = source[x];
+-                    unsigned int red = (pixel >> 7) & 0xf8;
+-                    unsigned int green = (pixel >> 2) & 0xf8;
+-                    unsigned int blue = (pixel << 3) & 0xff;
+-                    output[x * 3] = red + (red >> 5);
+-                    output[x * 3 + 1] = green + (green >> 5);
+-                    output[x * 3 + 2] = blue + (blue >> 5);
++                    unsigned short* pixel = pixels + y * columns + x;
++                    int red = (*pixel >> 7) & 0xf8;
++                    int green = (*pixel >> 2) & 0xf8;
++                    int blue = static_cast<unsigned char>(*pixel << 3);
++                    output[(y * columns + x) * 3] = red + (red >> 5);
++                    output[(y * columns + x) * 3 + 1] = green + (green >> 5);
++                    output[(y * columns + x) * 3 + 2] = blue + (blue >> 5);
+                 }
+-                source += columns;
+-                output += columns * 3;
+             }
+         }
+         UnlockPixels();
+     }
+-    ScreenRectangle bounds = { 0, 0, columns, rows };
+-    ExportJpegImage(&bounds, image->pixels, path, 80);
++    ScreenRectangle area;
++    area.top = 0;
++    area.left = 0;
++    area.bottom = rows;
++    area.right = columns;
++    ExportJpegImage(&area, image->pixels, path, 80);
+     delete image;
+ }
+diff --git a/src/startup_surface_prepare.cpp b/src/startup_surface_prepare.cpp
+index a49c56e1ab1725d8aa2461d733aedaba9e700434..c5fc85051e1962aaf09fcd6ebe86683bb74af9e2 100644
+--- a/src/startup_surface_prepare.cpp
++++ b/src/startup_surface_prepare.cpp
+@@ -2,6 +2,11 @@
+ #include "runtime/renderer_word_surface.h"
+ #include <string.h>
+ 
++static inline SurfaceResult SetSurfaceColorKey(DirectDrawSurface7Prefix* target, SurfaceColorKey* key)
++{
++    return target->vtable->SetColorKey(target, 8, key);
++}
++
+ // FUNCTION: BEACHLIFE 0x0040e0d0
+ void ScreenRequestRenderer::PrepareSurface(int surface)
+ {
+@@ -33,18 +38,17 @@ void ScreenRequestRenderer::PrepareSurface(int surface)
+         }
+         else if (software_mode == 0)
+         {
+-            unsigned short color = fill_color;
+             SurfaceColorKey key;
+-            key.low = color;
+-            key.high = color;
+-            selected->surface->vtable->SetColorKey(selected->surface, 8, &key);
++            key.low = fill_color;
++            key.high = fill_color;
++            unsigned short color = fill_color;
++            SetSurfaceColorKey(surface_storage[surface]->surface, &key);
+ 
+             SurfaceDescription description;
+             memset(&description, 0, sizeof(description));
+             description.size = sizeof(description);
+-            if (surface_storage[surface]->surface->vtable->Lock(
+-                    surface_storage[surface]->surface, 0, &description, 0, 0)
+-                >= 0)
++            DirectDrawSurface7Prefix* target = surface_storage[surface]->surface;
++            if (target->vtable->Lock(target, 0, &description, 0, 0) >= 0)
+             {
+                 unsigned short* row = static_cast<unsigned short*>(description.pixels);
+                 for (y = 0; y < description.height; ++y)
