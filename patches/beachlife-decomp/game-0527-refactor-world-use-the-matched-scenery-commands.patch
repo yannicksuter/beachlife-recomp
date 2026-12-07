@@ -1,0 +1,531 @@
+diff --git a/src/startup_world_scenery_commands.cpp b/src/startup_world_scenery_commands.cpp
+index 17e6e579cb14ecefec612a8b956799752041ebbd..527ed4af1c356626b6d02892c9d899a155a12474 100644
+--- a/src/startup_world_scenery_commands.cpp
++++ b/src/startup_world_scenery_commands.cpp
+@@ -4,39 +4,57 @@
+ #include "window_activation.h"
+ #include <string.h>
+ 
++static void SetSceneryFrame(ScreenDialogResource* resource, int frame)
++{
++    if (resource->word_10 != frame)
++    {
++        resource->word_10 = frame;
++        resource->word_14 = 0;
++    }
++}
++
+ // FUNCTION: BEACHLIFE 0x0041d850
+ bool WorldSceneryEntity::Unknown14(ScreenModeCommand* command)
+ {
++    ScreenModeCommand reply(0, 0, 0, 0, 0);
++    const char* name;
++    char key[52];
++    unsigned short message[256];
+     switch (static_cast<int>(command->words[2]))
+     {
+     case 3:
+-        if ((_stricmp(name_06, "BENCH") == 0 || _stricmp(name_06, "LOUNGER") == 0)
+-            && static_cast<unsigned int>(command->words[0]) != id_28 && command->words[0] != -2 && command->words[0] != -3
+-            && variable_world->FindObject(command->words[0])->kind_2c == 3)
++        name = name_06;
++        if ((_stricmp(name, "BENCH") == 0 || _stricmp(name, "LOUNGER") == 0)
++            && static_cast<unsigned int>(command->words[0]) != id_28 && command->words[0] != -2
++            && command->words[0] != -3 && variable_world->FindObject(command->words[0])->kind_2c == 3)
+         {
+             if (command->words[4] == 4)
+             {
+                 word_9c = count_98;
+-                for (unsigned int i = 0; i < count_98; ++i)
++                for (unsigned int i = 0; i < count_98; i++)
++                {
+                     if (ids_80[i] == -1)
+                     {
+                         word_9c = i;
+-                        break;
++                        i = count_98;
+                     }
++                }
+                 ids_80[word_9c] = command->words[0];
+-                ids_88[word_9c] = variable_world->FindObject(command->words[0])->state_3c;
++                ids_88[word_9c] = variable_world->FindObject(command->words[0].data)->state_3c;
+                 if (++word_94 != 1)
+                     return true;
+             }
+             else
+             {
+                 unsigned int seat = count_98;
+-                for (unsigned int i = 0; i < count_98; ++i)
++                for (unsigned int i = 0; i < count_98; i++)
++                {
+                     if (ids_80[i] == command->words[0])
+                     {
+                         seat = i;
+-                        break;
++                        i = count_98;
+                     }
++                }
+                 ids_80[seat] = -1;
+                 ids_88[seat] = -1;
+                 if (--word_94 != 0)
+@@ -45,24 +63,29 @@ bool WorldSceneryEntity::Unknown14(ScreenModeCommand* command)
+         }
+         break;
+     case 0x3c:
++    {
+         keyline_state_44->word_08 = 2;
+-        keyline_state_44->SetAnimation(reinterpret_cast<const char*>(command->words[4].data), window_deactivation_state->clock_158, 0);
++        float clock = window_deactivation_state->clock_158;
++        keyline_state_44->SetAnimation(reinterpret_cast<const char*>(command->words[4].data), clock, 0);
+         break;
++    }
+     case 0x27:
+-    {
+-        if (word_a4 == 1)
+-            word_a4 = 0;
+-        else if (word_a4 != 0)
+-            word_a4 = word_a4 == 2 ? 1 : 2;
+-        ScreenModeCommand reply;
+-        reply.words[0] = id_28;
+-        reply.words[1] = command->words[0];
+-        reply.words[2] = word_a4 ? 0x5b : 0x5c;
+-        reply.words[3] = 0;
+-        reply.words[4] = 0;
+-        screen_mode_commands->QueueCommand(&reply);
+-        if (!word_a4)
++        if (word_a4 != 0)
+         {
++            if (word_a4 == 1)
++                word_a4 = 0;
++            else
++                word_a4 = word_a4 == 2 ? 1 : 2;
++        }
++        if (word_a4 != 0)
++        {
++            reply = ScreenModeCommand(id_28, command->words[0], 0x5b, 0, 0);
++            screen_mode_commands->QueueCommand(&reply);
++        }
++        else
++        {
++            reply = ScreenModeCommand(id_28, command->words[0], 0x5c, 0, 0);
++            screen_mode_commands->QueueCommand(&reply);
+             SetRepairAssigned(0);
+             SetRepairActive(0);
+             SetRepairRequested(0);
+@@ -70,50 +93,43 @@ bool WorldSceneryEntity::Unknown14(ScreenModeCommand* command)
+         if (byte_a0)
+         {
+             byte_a0 = 0;
+-            if (keyline_state_44->word_10 != word_ac)
+-            {
+-                keyline_state_44->word_10 = word_ac;
+-                keyline_state_44->word_14 = 0;
+-            }
+-            char key[52];
+-            unsigned short message[256];
++            SetSceneryFrame(keyline_state_44, word_ac);
++            unsigned int id = id_28;
+             strcpy(key, "SP_DESC_");
+             strcat(key, scenery_f4->name_04);
+-            unsigned int id = id_28;
++            // VC6 evaluates the arguments right to left: the name text is looked up first.
+             ScreenTextLookup* text = screen_text_lookup;
+             const unsigned short* name = text->LookupText(key);
+-            const unsigned short* format = text->LookupText("FEEDBACK_BUILDING_REPAIRED");
+-            swprintf(message, format, name);
++            swprintf(message, text->LookupText("FEEDBACK_BUILDING_REPAIRED"), name);
+             window_deactivation_state->ticker_30->AddMessage(message, id, 4);
+         }
+         break;
+-    }
+     case 0x54:
+         if (strcmp(scenery_f4->name_04, "LitterVomit") == 0 || byte_a0)
+         {
+             VariableWorldPrefix* world = variable_world;
+-            ScreenPoint tile = TilePosition();
+             unsigned int count;
+-            VariableEntity** objects = world->Nearby(tile, 1, &count);
+-            for (unsigned int i = 0; i < count; ++i)
++            VariableEntity** objects = world->Nearby(TilePosition(), 1, &count);
++            if (count != 0)
+             {
+-                if (objects[i]->kind_2c == 3)
++                for (unsigned int i = 0; i < count; i++)
+                 {
+-                    ScreenModeCommand notification;
+-                    notification.words[0] = id_28;
+-                    notification.words[1] = objects[i]->id_28;
+-                    notification.words[2] = 0x49;
+-                    notification.words[3] = 0;
+-                    notification.words[4] = byte_a0 ? 2 : 1;
+-                    screen_mode_commands->QueueCommand(&notification);
++                    if (objects[i]->kind_2c == 3)
++                    {
++                        if (byte_a0)
++                        {
++                            ScreenModeCommand notification(id_28, objects[i]->id_28, 0x49, 0, 2);
++                            screen_mode_commands->QueueCommand(&notification);
++                        }
++                        else
++                        {
++                            ScreenModeCommand notification(id_28, objects[i]->id_28, 0x49, 0, 1);
++                            screen_mode_commands->QueueCommand(&notification);
++                        }
++                    }
+                 }
+             }
+-            ScreenModeCommand repeat;
+-            repeat.words[0] = id_28;
+-            repeat.words[1] = id_28;
+-            repeat.words[2] = 0x54;
+-            repeat.words[3] = 0;
+-            repeat.words[4] = 0;
++            ScreenModeCommand repeat(id_28, id_28, 0x54, 0, 0);
+             screen_mode_commands->QueueDelayed(&repeat, 2.0f);
+         }
+         break;
+diff --git a/src/startup_world_scenery_enter.cpp b/src/startup_world_scenery_enter.cpp
+index 9b790f6a7472874f02229e3f1f8e34250f0f307d..12793236d0ed642f0414db96264451c2c2378474 100644
+--- a/src/startup_world_scenery_enter.cpp
++++ b/src/startup_world_scenery_enter.cpp
+@@ -7,184 +7,170 @@
+ #include <bit>
+ #include <stdlib.h>
+ 
++static ScreenTerrainCell* FootprintCell(ScreenTerrainGrid* grid, const ScreenPoint& tile)
++{
++    return &grid->cells_0c[grid->TileIndex(tile.x, tile.y)];
++}
++
++static void SetFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 |= flags;
++}
++
++static void ClearFlags(ScreenTerrainCell* cell, unsigned int flags)
++{
++    cell->flags_48 &= ~flags;
++}
++
++static int PaletteCount(const ScreenDialogResource* resource)
++{
++    return resource->record->palette_count;
++}
++
++static void SelectPalette(ScreenDialogResource* resource, int palette)
++{
++    if (palette >= PaletteCount(resource))
++        palette = PaletteCount(resource) - 1;
++    resource->word_1c = palette;
++}
++
++// Odd facings swap the footprint's extents.
++static void RotateFootprint(WorldSceneryEntity* entity)
++{
++    if (static_cast<int>(entity->keyline_state_44->word_18) % 2)
++    {
++        entity->SetFootprintY(static_cast<unsigned char>(entity->scenery_f4->footprint_x_2c8));
++        entity->SetFootprintX(static_cast<unsigned char>(entity->scenery_f4->footprint_y_2cc));
++    }
++}
++
++// Selling scenery refunds a fifth of its cost; the product is added unrounded.
++static void RefundCost(WorldSceneryEntity* entity)
++{
++    VariableEconomy* economy = window_deactivation_state->economy_1c;
++    economy->value_80 = economy->value_80 + static_cast<long double>(static_cast<unsigned int>(entity->scenery_f4->cost_2d0)) * 0.2f;
++}
++
++// Fills the five words of a reused command.
++static void SetWords(ScreenModeCommand& command, unsigned int sender, unsigned int recipient, unsigned int kind, unsigned int first, unsigned int second)
++{
++    command.words[0] = sender;
++    command.words[1] = recipient;
++    command.words[2] = kind;
++    command.words[3] = first;
++    command.words[4] = second;
++}
++
+ // FUNCTION: BEACHLIFE 0x0041c9f0
+ bool WorldSceneryEntity::Unknown08(unsigned int state)
+ {
+-    if (state == 3)
++    ScreenModeCommand queued(0, 0, 0, 0, 0);
++    ScreenModeCommand command;
++    switch (state)
+     {
+-        VariableEconomy* economy = window_deactivation_state->economy_1c;
+-        economy->value_80 = economy->value_80 + static_cast<long double>(static_cast<unsigned int>(scenery_f4->cost_2d0)) * 0.2f;
+-        inactive_04 = 1;
+-        ScreenPoint origin = TilePosition();
+-        ScreenPoint row = origin;
+-        ScreenPoint tile = row;
+-        for (unsigned int x = 0; x < footprint_x_58; ++x)
+-        {
+-            for (unsigned int y = 0; y < footprint_y_59; ++y)
+-            {
+-                ScreenTerrainGrid* terrain = screen_terrain_grid;
+-                if (tile.x != origin.x || tile.y != origin.y)
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].RemoveEntity(this);
+-                if (scenery_f4->unknown_2d8[0])
+-                {
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 &= ~0x8000u;
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 |= 0x80000000u;
+-                }
+-                if (scenery_f4->blocks_tile_312)
+-                {
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 &= ~0x40u;
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 |= 0x80000000u;
+-                }
+-                screen_terrain_grid->Step(tile, 0, &tile);
+-            }
+-            screen_terrain_grid->Step(row, 6, &row);
+-            tile = row;
+-        }
+-        window_deactivation_state->repairs_28->RemoveObject(id_28);
+-        window_deactivation_state->cleaning_2c->RemoveObject(id_28);
+-        ScreenModeCommand command;
+-        command.words[0] = id_28;
+-        command.words[1] = -1;
+-        command.words[2] = 0x2c;
+-        command.words[3] = 0;
+-        command.words[4] = 0;
+-        window_deactivation_state->BroadcastToType(&command, 8);
+-        command.words[0] = id_28;
+-        window_deactivation_state->BroadcastToType(&command, 11);
+-    }
+-    else if (state == 1)
++    case 1:
+     {
+-        ScreenModeCommand command;
+-        command.words[0] = id_28;
+-        command.words[1] = id_28;
+-        command.words[2] = 3;
+-        command.words[3] = 0;
+-        command.words[4] = 0;
+-        screen_mode_commands->QueueCommand(&command);
++        ScreenModeCommand notice;
++        SetWords(notice, id_28, id_28, 3, 0, 0);
++        queued = notice;
++        screen_mode_commands->QueueCommand(&queued);
+         if (strcmp(name_06, "Lounger") == 0)
+         {
+-            int palette = rand() % keyline_state_44->record->palette_count;
+-            if (palette >= keyline_state_44->record->palette_count)
+-                palette = keyline_state_44->record->palette_count - 1;
+-            keyline_state_44->word_1c = palette;
+-            ScreenPoint neighbours[8];
+-            for (unsigned int i = 0; i < 8; ++i)
+-                neighbours[i] = TilePosition();
++            SelectPalette(keyline_state_44, rand() % PaletteCount(keyline_state_44));
+             bool found = false;
++            ScreenPoint neighbours[8];
++            for (int i = 0; i < 8; ++i)
++            {
++                ScreenPoint start;
++                start = TilePosition();
++                neighbours[i] = start;
++            }
+             do
+             {
+                 for (int direction = 0; direction < 8; ++direction)
+                 {
+-                    ScreenPoint& tile = neighbours[direction];
+-                    screen_terrain_grid->Step(tile, direction, &tile);
+-                    ScreenTerrainGrid* terrain = screen_terrain_grid;
+-                    if (terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 & 4)
++                    screen_terrain_grid->Step(neighbours[direction], direction, &neighbours[direction]);
++                    if (FootprintCell(screen_terrain_grid, neighbours[direction])->flags_48 & 4)
+                     {
+                         keyline_state_44->SelectVariant((direction + 1) % 8);
+                         found = true;
+-                        break;
++                        direction = 8;
+                     }
+                 }
+             } while (!found);
+-            ScreenTerrainGrid* terrain = screen_terrain_grid;
+-            ScreenPoint tile = TilePosition();
+-            ScreenWorldPosition position = terrain->TileCenter(tile);
++            ScreenWorldPosition position = screen_terrain_grid->TileCenter(TilePosition());
+             SetWorldPosition(&position);
+-            keyline_state_44->SetAnimation("static", window_deactivation_state->clock_158, 0);
+-            command.words[0] = id_28;
+-            command.words[1] = std::bit_cast<unsigned int>(value_e4);
+-            command.words[2] = 0x51;
+-            command.words[3] = 0;
+-            command.words[4] = 0;
++            float clock = window_deactivation_state->clock_158;
++            keyline_state_44->SetAnimation("static", clock, 0);
++            SetWords(command, id_28, std::bit_cast<unsigned int>(value_e4), 0x51, 0, 0);
+             screen_mode_commands->QueueCommand(&command);
+         }
+         else if (strcmp(name_06, "Litter") == 0)
+         {
+             if (_stricmp(scenery_f4->name_04, "LitterPuke") == 0)
+             {
+-                command.words[0] = id_28;
+-                command.words[1] = id_28;
+-                command.words[2] = 0x54;
+-                command.words[3] = 0;
+-                command.words[4] = 0;
+-                screen_mode_commands->QueueCommand(&command);
++                ScreenModeCommand repeat(id_28, id_28, 0x54, 0, 0);
++                screen_mode_commands->QueueCommand(&repeat);
+             }
+-            ScreenTerrainGrid* terrain = screen_terrain_grid;
+-            ScreenPoint tile = TilePosition();
+-            ScreenWorldPosition position = terrain->TileCenter(tile);
++            ScreenWorldPosition position = screen_terrain_grid->TileCenter(TilePosition());
+             position.x += rand() % 60 - 30;
++            // Retail passes the unrounded y sum to the height lookup.
+             long double y = static_cast<long double>(position.y) + (rand() % 28 - 14);
+             position.y = y;
+             position.z = overlay_map->WorldHeightAt(static_cast<int>(position.x), static_cast<int>(y));
+             SetWorldPosition(&position);
+         }
+-        else
++        else if (strstr(name_06, "HOARDING_"))
+         {
+-            int direction = strstr(name_06, "HOARDING_") ? 1 : 4;
+             ScreenPoint tile = CurrentScreenTerrain()->WorldToTile({ position_30.x, position_30.y, position_30.z });
+-            ScreenWorldPosition position = screen_terrain_grid->TilePosition(tile, direction);
++            ScreenWorldPosition position = screen_terrain_grid->TilePosition(tile, 1);
+             SetWorldPosition(&position);
+         }
+-        ScreenPoint origin = TilePosition();
+-        ScreenPoint row = origin;
+-        ScreenPoint tile = row;
+-        if (static_cast<int>(keyline_state_44->word_18) % 2)
++        else
+         {
+-            SetFootprintY(static_cast<unsigned char>(scenery_f4->footprint_x_2c8));
+-            SetFootprintX(static_cast<unsigned char>(scenery_f4->footprint_y_2cc));
++            ScreenPoint tile = CurrentScreenTerrain()->WorldToTile({ position_30.x, position_30.y, position_30.z });
++            ScreenWorldPosition position = screen_terrain_grid->TilePosition(tile, 4);
++            SetWorldPosition(&position);
+         }
++        ScreenPoint row = TilePosition();
++        ScreenPoint tile = row;
++        ScreenPoint origin = row;
++        RotateFootprint(this);
+         for (unsigned int x = 0; x < footprint_x_58; ++x)
+         {
+             for (unsigned int y = 0; y < footprint_y_59; ++y)
+             {
+-                ScreenTerrainGrid* terrain = screen_terrain_grid;
+                 if (tile.x != origin.x || tile.y != origin.y)
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].AddEntity(this);
++                {
++                    FootprintCell(screen_terrain_grid, tile)->AddEntity(this);
++                }
+                 if (scenery_f4->unknown_2d8[0])
+                 {
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 |= 0x8000u;
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 &= ~0x80000000u;
++                    SetFlags(FootprintCell(screen_terrain_grid, tile), 0x8000);
++                    ClearFlags(FootprintCell(screen_terrain_grid, tile), 0x80000000);
+                 }
+                 if (scenery_f4->blocks_tile_312)
+                 {
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 |= 0x40u;
+-                    terrain = screen_terrain_grid;
+-                    terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].flags_48 &= ~0x80000000u;
++                    SetFlags(FootprintCell(screen_terrain_grid, tile), 0x40);
++                    ClearFlags(FootprintCell(screen_terrain_grid, tile), 0x80000000);
+                 }
+                 if (strcmp(name_06, "Litter") != 0)
+                 {
+-                    terrain = screen_terrain_grid;
+-                    if (terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].ObjectCount())
++                    unsigned int count = FootprintCell(screen_terrain_grid, tile)->ObjectCount();
++                    if (count)
+                     {
+-                        terrain = screen_terrain_grid;
+-                        CircularList* list = terrain->cells_0c[terrain->TileIndex(tile.x, tile.y)].Objects();
+-                        TerrainEntityList copied(static_cast<TerrainEntityListBase*>(list)->GetAllocator());
+-                        copied.InsertRange(copied.End(), list->Begin(), list->End());
+-                        for (CircularListNode* node = copied.head->next; node != copied.head; node = node->next)
++                        CircularList* list = FootprintCell(screen_terrain_grid, tile)->Objects();
++                        TerrainEntityList objects(static_cast<TerrainEntityListBase*>(list)->GetAllocator());
++                        objects.InsertRange(objects.End(), list->Begin(), list->End());
++                        for (CircularListNode* node = objects.head->next; node != objects.head; node = node->next)
+                         {
+-                            VariableEntity* object = static_cast<ScreenTerrainEntityNode*>(node)->entity;
+-                            if (strcmp(object->name_06, "Litter") == 0
+-                                && window_deactivation_state->cleaning_2c->ObjectTask(object->id_28) != 5)
++                            VariableEntity* litter = static_cast<ScreenTerrainEntityNode*>(node)->entity;
++                            if (strcmp(litter->name_06, "Litter") == 0 && window_deactivation_state->cleaning_2c->ObjectTask(litter->id_28) != 5)
+                             {
+-                                command.words[0] = object->id_28;
+-                                command.words[1] = object->id_28;
+-                                command.words[2] = 3;
+-                                command.words[3] = 0;
+-                                command.words[4] = 3;
++                                SetWords(command, litter->id_28, litter->id_28, 3, 0, 3);
+                                 screen_mode_commands->QueueCommand(&command);
+-                                object->inactive_04 = 1;
+-                                command.words[0] = object->id_28;
+-                                command.words[1] = -1;
+-                                command.words[2] = 0x2c;
+-                                command.words[3] = 0;
+-                                command.words[4] = 0;
++                                litter->inactive_04 = 1;
++                                command = ScreenModeCommand(litter->id_28, -1, 0x2c, 0, 0);
+                                 window_deactivation_state->BroadcastToType(&command, 11);
+                             }
+                         }
+@@ -196,6 +182,46 @@ bool WorldSceneryEntity::Unknown08(unsigned int state)
+             tile = row;
+         }
+         SelectSceneryDraw(this);
++        break;
++    }
++    case 3:
++    {
++        RefundCost(this);
++        inactive_04 = 1;
++        ScreenPoint row = TilePosition();
++        ScreenPoint tile = row;
++        ScreenPoint origin = row;
++        for (unsigned int x = 0; x < footprint_x_58; ++x)
++        {
++            for (unsigned int y = 0; y < footprint_y_59; ++y)
++            {
++                if (tile.x != origin.x || tile.y != origin.y)
++                {
++                    FootprintCell(screen_terrain_grid, tile)->RemoveEntity(this);
++                }
++                if (scenery_f4->unknown_2d8[0])
++                {
++                    ClearFlags(FootprintCell(screen_terrain_grid, tile), 0x8000);
++                    SetFlags(FootprintCell(screen_terrain_grid, tile), 0x80000000);
++                }
++                if (scenery_f4->blocks_tile_312)
++                {
++                    ClearFlags(FootprintCell(screen_terrain_grid, tile), 0x40);
++                    SetFlags(FootprintCell(screen_terrain_grid, tile), 0x80000000);
++                }
++                screen_terrain_grid->Step(tile, 0, &tile);
++            }
++            screen_terrain_grid->Step(row, 6, &row);
++            tile = row;
++        }
++        window_deactivation_state->repairs_28->RemoveObject(id_28);
++        window_deactivation_state->cleaning_2c->RemoveObject(id_28);
++        ScreenModeCommand removed(id_28, -1, 0x2c, 0, 0);
++        window_deactivation_state->BroadcastToType(&removed, 8);
++        ScreenModeCommand removed_again(id_28, -1, 0x2c, 0, 0);
++        window_deactivation_state->BroadcastToType(&removed_again, 11);
++        break;
++    }
+     }
+     return true;
+ }
