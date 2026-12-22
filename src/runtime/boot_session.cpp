@@ -6,6 +6,7 @@
 #include "platform/compat/user32_cursor.h"
 #include "platform/compat/user32_host.h"
 #include "runtime/credits_data.h"
+#include "runtime/hd_graphics.h"
 #include "runtime/jpeg_export.h"
 #include "runtime/resource_files.h"
 #include "runtime/retail_cursor.h"
@@ -18,6 +19,51 @@
 #include <vector>
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command, int show);
+
+#if BEACHLIFE_TWEAKS
+// Set by the host (patches/beachlife-decomp-tweaks, 0003): called after the game
+// drew one of its full-screen pictures. Null leaves the game's drawing alone.
+extern void (*tweak_picture_drawn)(const char* file,
+    unsigned short* pixels,
+    int stride,
+    int rows,
+    int width,
+    int height,
+    bool rgb555);
+
+namespace
+{
+beachlife::runtime::HdGraphics* session_hd = nullptr;
+
+// The game's drawing reports to the host only while the player has
+// high-resolution pictures switched on.
+struct HdPictures
+{
+    explicit HdPictures(beachlife::runtime::HdGraphics* hd)
+    {
+        session_hd = hd;
+        if (hd)
+        {
+            tweak_picture_drawn = [](const char* file,
+                                      unsigned short* pixels,
+                                      int stride,
+                                      int rows,
+                                      int width,
+                                      int height,
+                                      bool rgb555)
+            {
+                session_hd->game_picture(file, pixels, stride, rows, width, height, rgb555);
+            };
+        }
+    }
+    ~HdPictures()
+    {
+        tweak_picture_drawn = nullptr;
+        session_hd = nullptr;
+    }
+};
+} // namespace
+#endif
 
 namespace beachlife::runtime
 {
@@ -77,6 +123,9 @@ int run_boot_game(GameHost& host)
         });
     compat::WindowSession window(
         reinterpret_cast<HWND>(&host.video), host.prepare_frame, host.context, host.hidden);
+#if BEACHLIFE_TWEAKS
+    const HdPictures hd_pictures(host.hd);
+#endif
     char command[] = "";
     return WinMain(GetModuleHandleA(nullptr), nullptr, command, 1);
 }

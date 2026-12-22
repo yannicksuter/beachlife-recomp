@@ -1423,6 +1423,26 @@ class Launcher
         picture_panel.end(iy);
         y = iy + dp(18);
 
+        PanelScope hd_panel(draw, {left, y}, available);
+        iy = y + pad;
+        iy += section(draw,
+            {ix, iy},
+            iw,
+            Icon::Sun,
+            color::lagoon,
+            "High-resolution graphics",
+            "Your own pictures from the hd folder, in place of the originals they replace.");
+        at = row(iy,
+            true,
+            "Use them",
+            "Off shows exactly the disc's graphics. While on, the game has a switch (or F9) to "
+            "compare.",
+            toggle_height);
+        switch_control(draw, "hd_graphics", &display.hd_graphics, at);
+        iy += pad - spacing;
+        hd_panel.end(iy);
+        y = iy + dp(18);
+
         PanelScope overlay_panel(draw, {left, y}, available);
         iy = y + pad;
         iy += section(draw,

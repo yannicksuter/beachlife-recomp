@@ -1,0 +1,60 @@
+diff --git a/src/startup_game_time_and_loading.cpp b/src/startup_game_time_and_loading.cpp
+index 149a89253886879da3cfaebde655e78cd7ff6606..8d6d6941636fc6593df9d05f7ab389b47a5dd82c 100644
+--- a/src/startup_game_time_and_loading.cpp
++++ b/src/startup_game_time_and_loading.cpp
+@@ -45,6 +45,9 @@ const unsigned short* ScreenRequestGamePrefix::ScenarioDirectory()
+     return scenario_directory_wide;
+ }
+ 
++// Optional tweak (not in the original game): see startup_tga_screen_item_draw.cpp.
++void TweakPictureDrawn(const char* file, const TgaImage* image);
++
+ // FUNCTION: BEACHLIFE 0x004e3c00
+ void ScreenRequestGamePrefix::ShowLoadingScreen(const char* path)
+ {
+@@ -56,6 +59,7 @@ void ScreenRequestGamePrefix::ShowLoadingScreen(const char* path)
+     ScreenRectangle bounds = { 0, 0, 800, 600 };
+     ScreenPoint position(0, 0);
+     screen_request_renderer->DrawTga(position, bounds, image, 0, 0, 0);
++    TweakPictureDrawn(path, image);
+     delete image;
+ }
+ 
+diff --git a/src/startup_tga_screen_item_draw.cpp b/src/startup_tga_screen_item_draw.cpp
+index 61fd9b5d970501fc11aad4af5ed6fbf3e93dcb02..b1633fa0d07a45fe8ad91dbb6ee406b5df3f5986 100644
+--- a/src/startup_tga_screen_item_draw.cpp
++++ b/src/startup_tga_screen_item_draw.cpp
+@@ -1,5 +1,21 @@
+ #include "startup_tga_screen_item.h"
+ #include "startup_screen_renderer.h"
++#include "tga_image.h"
++#include <string.h>
++
++// Optional tweak (not in the original game): lets the host show a
++// high-resolution version of a full-screen picture over the original. It stays
++// null, and the game draws exactly as before, unless the player has one.
++void (*tweak_picture_drawn)(const char* file, unsigned short* pixels, int stride, int rows,
++    int width, int height, bool rgb555) = 0;
++
++void TweakPictureDrawn(const char* file, const TgaImage* image)
++{
++    ScreenRequestRenderer* renderer = screen_request_renderer;
++    if (tweak_picture_drawn && image)
++        tweak_picture_drawn(file, renderer->pixels_1c, renderer->width, renderer->height,
++            image->width, image->height, renderer->format_44 == 1);
++}
+ 
+ // FUNCTION: BEACHLIFE 0x004c8710
+ void TgaScreenItem::Unresolved0c()
+@@ -9,4 +25,11 @@ void TgaScreenItem::Unresolved0c()
+     destination.x = 0;
+     destination.y = 0;
+     screen_request_renderer->DrawTga(destination, bounds, image, 0, 0, 0);
++    if (tweak_picture_drawn)
++    {
++        char path[128];
++        strcpy(path, tga_screen_path_prefix);
++        strcat(path, filename);
++        TweakPictureDrawn(path, image);
++    }
+ }

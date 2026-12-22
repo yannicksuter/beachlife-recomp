@@ -131,13 +131,15 @@ void validate(const Settings& settings)
     name_of(channels, settings.updates.channel);
 }
 
-// Versions 2-5: one "key value" line per setting; every key at most once, none unknown.
+// Versions 2-7: one "key value" line per setting; every key at most once, none unknown.
 // Version 3 added the content keys, version 4 the performance overlay, version 5
-// the game language of a European disc, version 6 the 1.1 patch.
+// the game language of a European disc, version 6 the 1.1 patch, version 7 the
+// high-resolution graphics.
 void read_keyed(std::istream& file, Settings& result, int version)
 {
     const bool content_fields = version >= 3, overlay_fields = version >= 4,
-               language_fields = version >= 5, patch_fields = version >= 6;
+               language_fields = version >= 5, patch_fields = version >= 6,
+               hd_fields = version >= 7;
     const std::runtime_error invalid("The launcher settings format is invalid.");
     std::set<std::string> seen;
     std::string line;
@@ -224,6 +226,10 @@ void read_keyed(std::istream& file, Settings& result, int version)
         {
             display.fps_overlay_corner = value_of(corners, word);
         }
+        else if (hd_fields && key == "display.hd_graphics" && in >> word)
+        {
+            display.hd_graphics = value_of(switches, word);
+        }
         else if (key == "diagnostics.log_window" && in >> word)
         {
             result.diagnostics.log_window = value_of(switches, word);
@@ -281,7 +287,7 @@ Settings load_settings(const fs::path& path)
         std::getline(file, magic) && magic.size() == prefix.size() + 1 && magic.starts_with(prefix)
             ? magic.back() - '0'
             : 0;
-    if (version < 1 || version > 6)
+    if (version < 1 || version > 7)
     {
         throw std::runtime_error(
             "Cannot read launcher settings. The existing file has been preserved.");
@@ -323,7 +329,7 @@ void save_settings(const fs::path& path, const Settings& settings)
     {
         std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
         const auto& display = settings.display;
-        file << "beachlife-launcher 6\n"
+        file << "beachlife-launcher 7\n"
              << "source.path " << std::quoted(settings.source) << '\n'
              << "content.language " << std::quoted(settings.language) << '\n'
              << "content.patch " << std::quoted(settings.patch) << '\n'
@@ -342,6 +348,7 @@ void save_settings(const fs::path& path, const Settings& settings)
              << "display.fps_overlay " << name_of(switches, display.fps_overlay) << '\n'
              << "display.fps_overlay_corner " << name_of(corners, display.fps_overlay_corner)
              << '\n'
+             << "display.hd_graphics " << name_of(switches, display.hd_graphics) << '\n'
              << "diagnostics.log_window " << name_of(switches, settings.diagnostics.log_window)
              << '\n'
              << "tweaks.skip_intro " << name_of(switches, settings.tweaks.skip_intro) << '\n'

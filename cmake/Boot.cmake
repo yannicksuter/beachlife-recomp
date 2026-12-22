@@ -200,6 +200,9 @@ add_library(beachlife_boot STATIC $<TARGET_OBJECTS:beachlife_boot_game>
     "${beachlife_boot_dir}/traps.cpp" src/runtime/boot_trap.cpp src/runtime/retail_cursor.cpp
     src/runtime/boot_session.cpp)
 target_link_libraries(beachlife_boot PUBLIC ${beachlife_boot_host})
+if(BEACHLIFE_ENABLE_TWEAKS)
+    set_property(SOURCE src/runtime/boot_session.cpp APPEND PROPERTY COMPILE_DEFINITIONS BEACHLIFE_TWEAKS=1)
+endif()
 # Class traps include the tree headers of classes whose virtuals are missing.
 beachlife_game_compile_environment(beachlife_boot)
 target_compile_options(beachlife_boot PRIVATE -w)

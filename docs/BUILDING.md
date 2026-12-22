@@ -662,6 +662,14 @@ BEACHLIFE_BOOT_ROUTE=scenario1 BEACHLIFE_TWEAK_SKIP_INTRO=1 \
   ./build/boot/beachlife --play --headless --frames 4000 --screenshot zoom.png
 ```
 
+The third patch in that folder only reports each full-screen picture the game
+draws, for the [high-resolution pictures](INSTALL.md#high-resolution-pictures).
+The game keeps drawing its original; `src/runtime/hd_graphics.cpp` shows the
+replacement over the presented frame. Nothing is reported when the Display
+setting `display.hd_graphics` is off, when there is no `hd` folder, or in a
+headless run. Development builds also look for `hd/` in the checkout, which Git
+ignores; `BEACHLIFE_HD_FOLDER` names another folder.
+
 `game-series` is written from a local merge tree. `tools/game_tree.py init`
 creates it under `build/game-tree/work` from the current series. Commit merged
 source there, check that every file compiles with `tools/game_tree.py check`,

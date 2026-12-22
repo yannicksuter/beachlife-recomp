@@ -46,7 +46,8 @@ int main()
             false,
             GraphicsApi::Vulkan,
             true,
-            OverlayCorner::BottomLeft};
+            OverlayCorner::BottomLeft,
+            false};
         settings.diagnostics.log_window = true;
         settings.updates = {false, UpdateChoice::Test};
         settings.tweaks.skip_intro = true;
@@ -110,8 +111,14 @@ int main()
             "Overlay settings need format 4");
         check(rejects("beachlife-launcher 4\ndisplay.fps_overlay_corner middle\n"),
             "Unknown overlay corners must be rejected");
-        check(rejects("beachlife-launcher 7\n") && rejects("beachlife-launcher 40\n"),
+        check(rejects("beachlife-launcher 8\n") && rejects("beachlife-launcher 40\n"),
             "Newer formats must be rejected");
+        check(rejects("beachlife-launcher 6\ndisplay.hd_graphics off\n") &&
+                  rejects("beachlife-launcher 7\ndisplay.hd_graphics maybe\n"),
+            "The high-resolution graphics switch belongs to version 7");
+        write("beachlife-launcher 7\ndisplay.hd_graphics off\n");
+        check(!load_settings(file).display.hd_graphics && Settings{}.display.hd_graphics,
+            "The high-resolution graphics can be switched off, and are on by default");
         check(rejects("beachlife-launcher 4\ncontent.language \"pl\"\n"),
             "The game language needs format 5");
         check(rejects("beachlife-launcher 5\ncontent.language \"../pl\"\n"),

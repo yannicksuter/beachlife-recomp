@@ -116,6 +116,20 @@ class Video
     // Saves the next presented picture, overlay included, as a PNG file.
     virtual void save_next(const std::filesystem::path& file) = 0;
 
+    // Pictures an overlay can draw, as ImGui texture identifiers; 0 where the
+    // provider has no GPU. They shrink smoothly to any size.
+    using Texture = std::uint64_t;
+    virtual Texture create_texture(const Frame&)
+    {
+        return 0;
+    }
+    virtual void destroy_texture(Texture) {}
+    // The frame being presented, for the overlay drawn over it.
+    virtual Texture frame_texture() const
+    {
+        return 0;
+    }
+
     // Set at mode selection, before the first frame/input query. Presentation
     // also supplies its frame size, for transports without an explicit mode.
     void set_game_mode(int width, int height, bool fullscreen)
@@ -152,22 +166,22 @@ class Video
     }
 
     // The host's overlay for frames presented without one (the game's own flips),
-    // built on demand at each such present; none when unset.
-    void set_host_overlay(std::function<ImDrawData*()> overlay)
+    // built on demand for each such frame; none when unset.
+    void set_host_overlay(std::function<ImDrawData*(const Frame&)> overlay)
     {
         host_overlay_ = std::move(overlay);
     }
 
   protected:
-    ImDrawData* host_overlay() const
+    ImDrawData* host_overlay(const Frame& frame) const
     {
-        return host_overlay_ ? host_overlay_() : nullptr;
+        return host_overlay_ ? host_overlay_(frame) : nullptr;
     }
 
   private:
     int game_width_ = 0, game_height_ = 0;
     bool game_fullscreen_ = false;
-    std::function<ImDrawData*()> host_overlay_;
+    std::function<ImDrawData*(const Frame&)> host_overlay_;
 };
 
 // Opens the window and the GPU device on the requested API. An API that is not

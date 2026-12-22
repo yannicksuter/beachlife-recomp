@@ -5,8 +5,12 @@
 #include "imgui_impl_sdlgpu3.h"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
+#include <vector>
 
 namespace beachlife::platform
 {
@@ -150,6 +154,14 @@ class SdlGpuVideo : public Video
         }
         if (device_)
         {
+            for (const auto& picture : pictures_)
+            {
+                SDL_ReleaseGPUTexture(device_, picture->texture);
+            }
+            if (frame_binding_.sampler)
+            {
+                SDL_ReleaseGPUSampler(device_, frame_binding_.sampler);
+            }
             for (auto* texture : {frame_texture_, composite_})
             {
                 if (texture)
@@ -202,12 +214,95 @@ class SdlGpuVideo : public Video
         screenshot_ = file;
     }
 
+    Texture create_texture(const Frame& picture) override
+    {
+        const auto width = static_cast<Uint32>(picture.width),
+                   height = static_cast<Uint32>(picture.height);
+        if (!width || !height ||
+            picture.pixels.size() != static_cast<std::size_t>(width) * height ||
+            picture.pixels.size() > 0xffffffffu / 4)
+        {
+            throw std::runtime_error("Malformed picture");
+        }
+        auto binding = std::make_unique<SDL_GPUTextureSamplerBinding>();
+        SDL_GPUTextureCreateInfo texture{};
+        texture.type = SDL_GPU_TEXTURETYPE_2D;
+        texture.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        // Smaller copies are rendered, so a large picture does not shimmer.
+        texture.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        texture.width = width;
+        texture.height = height;
+        texture.layer_count_or_depth = 1;
+        texture.num_levels = static_cast<Uint32>(std::bit_width(std::max(width, height)));
+        binding->texture = SDL_CreateGPUTexture(device_, &texture);
+        binding->sampler = sampler();
+        const SDL_GPUTransferBufferCreateInfo buffer{
+            SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, width * height * 4, 0};
+        SDL_GPUTransferBuffer* transfer =
+            binding->texture ? SDL_CreateGPUTransferBuffer(device_, &buffer) : nullptr;
+        void* mapped = transfer ? SDL_MapGPUTransferBuffer(device_, transfer, false) : nullptr;
+        SDL_GPUCommandBuffer* commands = mapped ? SDL_AcquireGPUCommandBuffer(device_) : nullptr;
+        if (mapped)
+        {
+            std::memcpy(mapped, picture.pixels.data(), picture.pixels.size() * 4);
+            SDL_UnmapGPUTransferBuffer(device_, transfer);
+        }
+        bool ready = false;
+        if (commands)
+        {
+            SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands);
+            const SDL_GPUTextureTransferInfo source{transfer, 0, width, height};
+            SDL_GPUTextureRegion destination{};
+            destination.texture = binding->texture;
+            destination.w = width;
+            destination.h = height;
+            destination.d = 1;
+            SDL_UploadToGPUTexture(copy, &source, &destination, false);
+            SDL_EndGPUCopyPass(copy);
+            if (texture.num_levels > 1)
+            {
+                SDL_GenerateMipmapsForGPUTexture(commands, binding->texture);
+            }
+            ready = SDL_SubmitGPUCommandBuffer(commands);
+        }
+        if (transfer)
+        {
+            SDL_ReleaseGPUTransferBuffer(device_, transfer);
+        }
+        if (!ready)
+        {
+            if (binding->texture)
+            {
+                SDL_ReleaseGPUTexture(device_, binding->texture);
+            }
+            fail("Cannot load a picture into the GPU");
+        }
+        pictures_.push_back(std::move(binding));
+        return texture_id(pictures_.back().get());
+    }
+
+    void destroy_texture(Texture picture) override
+    {
+        const auto found = std::find_if(pictures_.begin(),
+            pictures_.end(),
+            [&](const auto& binding)
+            {
+                return texture_id(binding.get()) == picture;
+            });
+        if (found != pictures_.end())
+        {
+            SDL_ReleaseGPUTexture(device_, (*found)->texture);
+            pictures_.erase(found);
+        }
+    }
+
+    Texture frame_texture() const override
+    {
+        return texture_id(&frame_binding_);
+    }
+
     void present(const Frame& frame, ImDrawData* overlay) override
     {
-        if (!overlay)
-        {
-            overlay = host_overlay();
-        }
         const auto width = static_cast<Uint32>(frame.width),
                    height = static_cast<Uint32>(frame.height);
         if (frame.pixels.size() != static_cast<std::size_t>(width) * height)
@@ -216,6 +311,10 @@ class SdlGpuVideo : public Video
         }
         set_frame_size(frame.width, frame.height);
         prepare_frame(width, height);
+        if (!overlay)
+        {
+            overlay = host_overlay(frame);
+        }
         SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(device_);
         if (!commands)
         {
@@ -303,6 +402,30 @@ class SdlGpuVideo : public Video
     }
 
   private:
+    // ImGui's SDL GPU backend takes a pointer to the texture and its sampler.
+    static Texture texture_id(const SDL_GPUTextureSamplerBinding* binding)
+    {
+        return static_cast<Texture>(reinterpret_cast<std::uintptr_t>(binding));
+    }
+    SDL_GPUSampler* sampler()
+    {
+        if (!frame_binding_.sampler)
+        {
+            SDL_GPUSamplerCreateInfo info{};
+            info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
+            info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+            info.address_mode_u = info.address_mode_v = info.address_mode_w =
+                SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+            info.max_lod = 32;
+            frame_binding_.sampler = SDL_CreateGPUSampler(device_, &info);
+            if (!frame_binding_.sampler)
+            {
+                fail("Cannot set up picture scaling");
+            }
+        }
+        return frame_binding_.sampler;
+    }
+
     void prepare_frame(Uint32 width, Uint32 height)
     {
         if (frame_texture_ && frame_width_ == width && frame_height_ == height)
@@ -336,6 +459,7 @@ class SdlGpuVideo : public Video
         }
         frame_width_ = width;
         frame_height_ = height;
+        frame_binding_.texture = frame_texture_;
     }
 
     SDL_GPUTexture* prepare_composite(Uint32 width, Uint32 height)
@@ -442,6 +566,9 @@ class SdlGpuVideo : public Video
     SDL_GPUTextureFormat swapchain_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
     SDL_GPUTexture* frame_texture_ = nullptr;
     SDL_GPUTexture* composite_ = nullptr;
+    // Stable addresses: ImGui's draw data points at these until it is drawn.
+    SDL_GPUTextureSamplerBinding frame_binding_{};
+    std::vector<std::unique_ptr<SDL_GPUTextureSamplerBinding>> pictures_;
     SDL_GPUTransferBuffer* upload_ = nullptr;
     SDL_GPUTransferBuffer* download_ = nullptr;
     Uint32 frame_width_ = 0, frame_height_ = 0, composite_width_ = 0, composite_height_ = 0;

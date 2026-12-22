@@ -8,6 +8,7 @@
 #include "runtime/content_startup.h"
 #include "runtime/fps_overlay.h"
 #include "runtime/game_host.h"
+#include "runtime/hd_graphics.h"
 #include "runtime/loading_view.h"
 #include "runtime/retail_files.h"
 #include "runtime/startup.h"
@@ -31,6 +32,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -56,6 +58,33 @@ namespace beachlife::runtime
 {
 namespace
 {
+// The player's high-resolution pictures: BEACHLIFE_HD_FOLDER, or "hd" beside the
+// application, or a local build's own checkout. Empty when there is none.
+std::filesystem::path hd_folder(const Options& options)
+{
+    std::vector<std::filesystem::path> candidates;
+    if (const char* chosen = SDL_getenv("BEACHLIFE_HD_FOLDER"); chosen && *chosen)
+    {
+        candidates.push_back(platform::utf8_path(chosen));
+    }
+    else
+    {
+        candidates.push_back(options.resources.parent_path().parent_path() / "hd");
+#ifdef BEACHLIFE_HD_CHECKOUT
+        candidates.push_back(platform::utf8_path(BEACHLIFE_HD_CHECKOUT));
+#endif
+    }
+    for (auto& folder : candidates)
+    {
+        std::error_code error;
+        if (std::filesystem::is_directory(folder, error))
+        {
+            return std::move(folder);
+        }
+    }
+    return {};
+}
+
 // The game's back buffer; the original's display modes are not mapped yet.
 constexpr int frame_width = 800, frame_height = 600;
 // The simulation's fixed step; the original's rate is not known yet either.
@@ -819,6 +848,21 @@ int run_game(const Options& options, detail::ConfigurationFactory configuration)
         fps_overlay = std::make_unique<FpsOverlay>(
             options.resources / "Roboto-Medium.ttf", settings.display.fps_overlay_corner);
     }
+    // The high-resolution pictures, unless the player switched them off or has
+    // none; a headless run always shows exactly what the game drew.
+    std::unique_ptr<HdGraphics> hd;
+    if (settings.display.hd_graphics && !options.headless)
+    {
+        if (auto folder = hd_folder(options); !folder.empty())
+        {
+            hd = std::make_unique<HdGraphics>(video, std::move(folder));
+        }
+    }
+    // The switch stays clear of a performance overlay in the same corner.
+    const float hd_top =
+        fps_overlay && settings.display.fps_overlay_corner == launcher::OverlayCorner::TopRight
+            ? 40.0f
+            : 0.0f;
     FrameRateMeter frame_rate;
     const auto window_pixels = [&video]
     {
@@ -859,35 +903,53 @@ int run_game(const Options& options, detail::ConfigurationFactory configuration)
             scripted_route(),
             SDL_getenv("BEACHLIFE_BOOT_TRACE_FILES") != nullptr,
             scripted_monkey()};
-        GameHost host{
-            video, prepare_game_frame, &pump, game_source, options.hidden || options.headless};
+        GameHost host{video,
+            prepare_game_frame,
+            &pump,
+            game_source,
+            options.hidden || options.headless,
+            hd.get()};
         wheel_zoom_tweak =
             settings.tweaks.wheel_zoom || SDL_getenv("BEACHLIFE_TWEAK_WHEEL_ZOOM") != nullptr;
         skip_intro_tweak =
             settings.tweaks.skip_intro || SDL_getenv("BEACHLIFE_TWEAK_SKIP_INTRO") != nullptr;
         retail_files::set_open_observer(game_file_opened, &pump);
-        // The performance overlay over each frame the game presents.
+        // The high-resolution pictures and the performance overlay over each
+        // frame the game presents.
         std::uint64_t overlay_frames = 0;
-        if (fps_overlay)
+        if (fps_overlay || hd)
         {
             video.set_host_overlay(
-                [&]() -> ImDrawData*
+                [&](const platform::Frame& presented) -> ImDrawData*
                 {
+                    if (!fps_overlay && !hd->active())
+                    {
+                        return nullptr;
+                    }
                     const auto [pixel_width, pixel_height] = window_pixels();
                     const float pixel_density =
                         std::max(1.0f, SDL_GetWindowPixelDensity(video.window()));
                     if (pixel_density != font_density ||
-                        fps_overlay->needs_fonts(pixel_width, pixel_height, pixel_density))
+                        (fps_overlay &&
+                            fps_overlay->needs_fonts(pixel_width, pixel_height, pixel_density)))
                     {
                         build_fonts(pixel_width, pixel_height, pixel_density);
                     }
                     video.new_overlay_frame();
                     ImGui_ImplSDL3_NewFrame();
                     ImGui::NewFrame();
-                    fps_overlay->draw(pixel_width, pixel_height, pixel_density);
+                    if (hd)
+                    {
+                        hd->draw(presented, hd_top);
+                    }
+                    if (fps_overlay)
+                    {
+                        fps_overlay->draw(pixel_width, pixel_height, pixel_density);
+                    }
                     ImGui::Render();
                     if (const auto rate =
-                            frame_rate.sample(++overlay_frames, std::chrono::steady_clock::now()))
+                            frame_rate.sample(++overlay_frames, std::chrono::steady_clock::now());
+                        rate && fps_overlay)
                     {
                         fps_overlay->set_rate(*rate);
                     }
@@ -976,6 +1038,12 @@ int run_game(const Options& options, detail::ConfigurationFactory configuration)
         }
         ImGui::TextDisabled("%s, %.0f FPS", graphics.c_str(), fps);
         ImGui::End();
+        if (hd && !options.preview_screen.empty())
+        {
+            hd->preview_picture(options.preview_screen, frame);
+            video.set_frame_size(frame.width, frame.height);
+            hd->draw(frame, hd_top);
+        }
         if (fps_overlay)
         {
             fps_overlay->draw(pixel_width, pixel_height, pixel_density);

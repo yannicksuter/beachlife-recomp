@@ -419,6 +419,12 @@ Audio decoders, video playback, text/font behavior and save interoperability
 are separate increments. Remaster assets and player-visible changes remain
 optional layers over the faithful baseline.
 
+High-resolution pictures are such a layer. The game draws its original picture,
+in which the host then flips a few invisible low colour bits. In the finished
+frame those bits tell the untouched picture, shown in high resolution, from what
+the game drew over it, which stays in front at its own resolution. Game code,
+layout and input never see the replacement.
+
 ## Builds and promotion
 
 The same presets serve local builds and Actions. CMake's `project(... VERSION)`

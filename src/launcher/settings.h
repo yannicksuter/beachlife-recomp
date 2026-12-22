@@ -44,6 +44,9 @@ struct DisplaySettings
     bool fps_overlay =
         false; // the performance overlay: FPS, GPU and CPU usage over the game picture
     OverlayCorner fps_overlay_corner = OverlayCorner::TopRight;
+    // Pictures from the player's own "hd" folder in place of the originals that
+    // have one. Off never looks for them: exactly the disc's graphics.
+    bool hd_graphics = true;
     bool operator==(const DisplaySettings&) const = default;
 };
 

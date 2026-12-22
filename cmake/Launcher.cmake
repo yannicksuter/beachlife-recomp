@@ -143,11 +143,18 @@ add_dependencies(beachlife_launcher build_identity)
 # Play's game window and caller-thread startup, shared with the generated fixture.
 add_library(beachlife_runtime STATIC src/runtime/runtime.cpp src/runtime/startup.cpp
     src/runtime/loading_view.cpp src/runtime/content_startup.cpp src/runtime/fps_overlay.cpp
+    src/runtime/hd_graphics.cpp src/runtime/hd_pictures.cpp
     src/platform/video_headless.cpp
     src/platform/video_sdl_gpu.cpp)
 target_include_directories(beachlife_runtime PUBLIC "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(beachlife_runtime PUBLIC beachlife_ui beachlife_launcher_core
     beachlife_system_usage beachlife_startup_configuration beachlife_renderer_display)
+# A local build finds the player's own pictures in the checkout; packages only
+# look beside the application.
+if(BEACHLIFE_BUILD_CHANNEL STREQUAL "dev")
+    set_property(SOURCE src/runtime/runtime.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        "BEACHLIFE_HD_CHECKOUT=\"${CMAKE_SOURCE_DIR}/hd\"")
+endif()
 foreach(target beachlife_launcher beachlife_runtime)
     target_compile_features(${target} PUBLIC cxx_std_20)
     set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
@@ -234,6 +241,10 @@ if(BUILD_TESTING)
     target_include_directories(fps_overlay_layout_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
     target_compile_features(fps_overlay_layout_tests PRIVATE cxx_std_20)
     add_test(NAME fps_overlay_layout COMMAND fps_overlay_layout_tests)
+    add_executable(hd_pictures_tests tests/hd_pictures.cpp src/runtime/hd_pictures.cpp)
+    target_include_directories(hd_pictures_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_compile_features(hd_pictures_tests PRIVATE cxx_std_20)
+    add_test(NAME hd_pictures COMMAND hd_pictures_tests)
     add_executable(content_startup_tests tests/content_startup.cpp src/runtime/content_startup.cpp src/runtime/startup.cpp)
     target_include_directories(content_startup_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
     target_link_libraries(content_startup_tests PRIVATE beachlife_launcher_core beachlife_retail_files)

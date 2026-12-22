@@ -39,7 +39,9 @@ inputs show a specific status. The original installer is never run.
 
 **Display** holds the window mode, window size, display, scaling, VSync and,
 on Windows, the graphics API (DirectX 12 or Vulkan). Play's game window uses
-them.
+them. **High-resolution graphics** (on by default) shows your own pictures from
+the [`hd` folder](#high-resolution-pictures); switched off, the game shows
+exactly the disc's graphics.
 **Gameplay** offers **Skip intro** (start at the main menu) and **Mouse wheel
 zoom** (up zooms in, down zooms out). Both are off by default. Save changes or
 press Play to apply them.
@@ -99,6 +101,21 @@ Closing the game returns to the launcher.
 **Game files → Preview title screen** remains a separate image viewer. It displays
 the title artwork from your copy with the selected display settings; Esc returns
 to Game files.
+
+### High-resolution pictures
+
+The game can show your own, larger versions of its full-screen pictures. None are
+included. Put them as PNG files in a folder named `hd` beside the game, with the
+same folders and names as on the disc: `Data/Screens/FrontScreen.tga` is replaced
+by `hd/Data/Screens/FrontScreen.png`. Any size works; keep the original's 4:3
+shape. Everything without a file there stays as it is, so pictures can be added
+one at a time, also while the game runs.
+
+While a screen has such a picture, a switch at the top right (or F9) changes
+between **Original** and **HD**. Buttons, text and everything else the game draws
+over the picture stay in front, in their original resolution. Only full-screen
+pictures (title, menus, loading screens) can be replaced so far, not buildings,
+guests or buttons.
 
 The Display page's **Performance overlay** (off by default) currently applies to
 the image preview and independent runtime, not the decompiled game. It adds a

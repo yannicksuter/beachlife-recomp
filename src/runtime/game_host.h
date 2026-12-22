@@ -15,6 +15,8 @@ class FileSource;
 
 namespace beachlife::runtime
 {
+class HdGraphics;
+
 // Host services borrowed by the compat layer while retail WinMain runs.
 struct GameHost
 {
@@ -25,6 +27,8 @@ struct GameHost
     // The prepared game data, mounted for the whole session.
     std::shared_ptr<const data::FileSource> source;
     bool hidden;
+    // The player's high-resolution pictures; null draws only the originals.
+    HdGraphics* hd = nullptr;
 };
 
 using GameEntry = int (*)(GameHost& host);
